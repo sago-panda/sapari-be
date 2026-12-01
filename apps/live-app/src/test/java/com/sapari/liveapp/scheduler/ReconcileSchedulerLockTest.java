@@ -683,5 +683,15 @@ class ReconcileSchedulerLockTest {
         public int recoverStuckReplays(Instant endedBefore) {
             throw new UnsupportedOperationException();
         }
+
+        @Override
+        public List<UUID> findChatCountCandidates(Instant endedBefore, int limit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
+        public boolean settleChatCount(UUID roomId, int chatCount, Instant countedAt) {
+            throw new UnsupportedOperationException();
+        }
     }
 }

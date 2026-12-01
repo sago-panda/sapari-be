@@ -58,7 +58,7 @@ here is written once; the named class holds the reasoning.
   replica runs the new code (`LiveRoomStatus`, `LiveStreamType`; detail and the one accepted exception: state-machine rules).
 - **Terminal = `Ended` or `Cancelled`** — "finished" checks use `isTerminal()`; replay alone is `Ended`-only (`LiveStatus`).
 - **Every exit from `Live` must remove the room from the Redis live list** (`LiveListCacheSync`).
-- **live-core never depends on chat-api** — viewer counts come through `LiveViewerCounter`, wired in live-app.
+- **live-core never depends on chat-api** — viewer and chat counts come through `LiveViewerCounter` / `LiveChatCounter`, wired in live-app.
 - **streamKey is a credential** — never stored, never logged, returned once. **The room token carries email (PII)** —
   never log it raw; it is **not single-use** and its `exp` is capped at 300s, which chat sizes its TTLs on (`RoomTokenProperties`).
 - **Each request kind gets its own `LIVE-xxx` code; never `IllegalArgumentException`** — it reaches the global

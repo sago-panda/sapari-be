@@ -4,8 +4,8 @@ paths:
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/redis/**"
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/recentview/**"
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/config/RecentView*.java"
-  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveViewerCounter,RecentViewRecorder}.java"
-  - "modules/live/live-core/src/main/java/com/sapari/live/application/service/{LiveListCacheSync,RefreshLiveListService,GetLiveService,GetUpcomingLivesService,GetRecentLivesService,RecentViewWriter}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveViewerCounter,LiveChatCounter,RecentViewRecorder}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/service/{LiveListCacheSync,RefreshLiveListService,SettleChatCountsService,GetLiveService,GetUpcomingLivesService,GetRecentLivesService,RecentViewWriter}.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/adapter/**"
   - "apps/live-app/src/main/java/com/sapari/liveapp/scheduler/LiveListRefreshScheduler.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/config/LiveListSchedulingConfig.java"
@@ -34,6 +34,9 @@ invariants. What and why only; how lives in the named class's comment.
   check would leak room existence. Hibernate emits **`for no key update`**, not `for update`; don't grep for
   the latter and conclude the lock is missing.
 - `status`/`streamInfo`/`scheduledAt` are mapped by hand, not auto-mapped — why: `LiveRoomMapper`.
+- **`chat_count` is written only by the settle job's conditional UPDATE — the entity maps it read-only**; a room
+  ended under a minute ago or not yet counted has `chat_counted_at IS NULL`, so `0` alone never means "no chat"
+  (`SettleChatCountsService`, `LiveRoomEntity`).
 - **Live list = Redis, DB is the source.** `GET /rooms` reads Redis only (`LiveRoomCache`). Every transition into
   `Live` registers and every exit removes via `LiveListCacheSync`; a new exit (e.g. into `Suspended`)
   is covered by §Design-time invariants. Store failures are swallowed + counted on purpose; `RefreshLiveListService` (15s, no ShedLock —

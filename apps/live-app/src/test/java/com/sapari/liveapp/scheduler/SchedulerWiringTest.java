@@ -34,6 +34,8 @@ import com.sapari.live.port.ReconcileOrphanMediaUseCase;
 import com.sapari.live.port.ReconcileStaleLiveUseCase;
 import com.sapari.live.port.RecoverStuckReplaysUseCase;
 import com.sapari.live.port.RefreshLiveListUseCase;
+import com.sapari.live.port.SettleChatCountsUseCase;
+import com.sapari.liveapp.config.ChatCountSchedulingConfig;
 import com.sapari.liveapp.config.ReconcileLockConfig;
 import com.sapari.liveapp.config.LiveListSchedulingConfig;
 import com.sapari.liveapp.config.SchedulingConfig;
@@ -192,6 +194,51 @@ class SchedulerWiringTest {
             new LiveListRefreshScheduler(useCase).run();
 
             org.mockito.Mockito.verify(useCase).refresh();
+        }
+    }
+
+    @Nested
+    @DisplayName("채팅 수 확정")
+    class ChatCountSettle {
+
+        private ApplicationContextRunner runner() {
+            return new ApplicationContextRunner()
+                    .withBean(SettleChatCountsUseCase.class, () -> mock(SettleChatCountsUseCase.class))
+                    .withUserConfiguration(ChatCountSettleScheduler.class);
+        }
+
+        @Test
+        void registeredByDefault() {
+            runner().run(context -> assertThat(context).hasSingleBean(ChatCountSettleScheduler.class));
+        }
+
+        @Test
+        void switchTurnsItOff() {
+            runner().withPropertyValues("live.chat-count.settle.enabled=false")
+                    .run(context -> assertThat(context).doesNotHaveBean(ChatCountSettleScheduler.class));
+        }
+
+        @Test
+        @DisplayName("정리 잡을 모두 내려도 확정은 돈다 — 스케줄링이 정리 스위치에 묶이지 않는다")
+        void survivesReconcileMasterSwitch() {
+            runner().withUserConfiguration(SchedulingConfig.class, ChatCountSchedulingConfig.class)
+                    .withPropertyValues("live.reconcile.enabled=false")
+                    .run(context -> {
+                        assertThat(context).doesNotHaveBean(SchedulingConfig.class);
+                        assertThat(context).hasSingleBean(ChatCountSchedulingConfig.class);
+                        assertThat(context).hasSingleBean(ChatCountSettleScheduler.class);
+                    });
+        }
+
+        @Test
+        @DisplayName("트리거는 실패를 다음 회차로 넘긴다 — 스케줄러 스레드로 던지지 않는다")
+        void triggerDelegatesAndContinuesOnFailure() {
+            SettleChatCountsUseCase useCase = mock(SettleChatCountsUseCase.class);
+            willThrow(new IllegalStateException("x")).given(useCase).settle();
+
+            assertThatCode(() -> new ChatCountSettleScheduler(useCase).run()).doesNotThrowAnyException();
+
+            verify(useCase).settle();
         }
     }
 

@@ -225,4 +225,29 @@ public interface LiveRoomJpaRepository extends JpaRepository<LiveRoomEntity, UUI
                AND (hls_url IS NULL OR hls_archive_url <> hls_url)
             """, nativeQuery = true)
     int recoverStuckReplays(@Param("endedBefore") Instant endedBefore);
+
+    /*
+     * 채팅 수 확정 후보. 상태·시작 여부·미확정 조건을 리터럴로 둔다 — 부분 인덱스(V202612011200)의 조건이 상수라
+     * 바인드 파라미터가 섞이면 일반 플랜에서 증명되지 않는다.
+     */
+    @Query(value = """
+            SELECT id FROM live_schema.live_rooms
+             WHERE chat_counted_at IS NULL AND started_at IS NOT NULL
+               AND status IN ('ENDED', 'CANCELLED')
+               AND ended_at < :endedBefore
+             ORDER BY ended_at, id
+             LIMIT :limit
+            """, nativeQuery = true)
+    List<UUID> findChatCountCandidates(@Param("endedBefore") Instant endedBefore, @Param("limit") int limit);
+
+    /* 네이티브인 이유: 엔티티는 chat_count 를 insertable/updatable = false 로 매핑했다(LiveRoomEntity 주석). */
+    @Modifying
+    @Query(value = """
+            UPDATE live_schema.live_rooms
+               SET chat_count = :chatCount, chat_counted_at = :countedAt
+             WHERE id = :roomId AND chat_counted_at IS NULL
+            """, nativeQuery = true)
+    int settleChatCount(@Param("roomId") UUID roomId,
+                        @Param("chatCount") int chatCount,
+                        @Param("countedAt") Instant countedAt);
 }
