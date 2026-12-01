@@ -93,12 +93,12 @@ class ChatCountSettleIntegrationTest {
     }
 
     @Test
-    @DisplayName("방송했던 Ended·Cancelled 방 중 종료 1분이 지난 미확정 방만 센다")
+    @DisplayName("방송했던 Ended·Cancelled 방 중 종료 DELAY 가 지난 미확정 방만 센다")
     void settlesOnlyFinishedBroadcasts() {
         UUID ended = insertRoom("ENDED", now.minusSeconds(3600), now.minusSeconds(600), null);
-        UUID adminCancelled = insertRoom("CANCELLED", now.minusSeconds(3600), now.minusSeconds(300), null);
+        UUID adminCancelled = insertRoom("CANCELLED", now.minusSeconds(3600), now.minusSeconds(400), null);
         UUID cancelledBeforeStart = insertRoom("CANCELLED", null, now.minusSeconds(600), null);
-        UUID justEnded = insertRoom("ENDED", now.minusSeconds(3600), now.minusSeconds(10), null);
+        UUID justEnded = insertRoom("ENDED", now.minusSeconds(3600), now.minusSeconds(200), null);
         UUID live = insertRoom("LIVE", now.minusSeconds(3600), null, null);
         UUID alreadySettled = insertRoom("ENDED", now.minusSeconds(7200), now.minusSeconds(3600), now.minusSeconds(3000));
 
