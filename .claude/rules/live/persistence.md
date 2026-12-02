@@ -4,11 +4,11 @@ paths:
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/redis/**"
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/recentview/**"
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/config/RecentView*.java"
-  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveViewerCounter,RecentViewRecorder}.java"
-  - "modules/live/live-core/src/main/java/com/sapari/live/application/service/{LiveListCacheSync,RefreshLiveListService,GetLiveService,GetUpcomingLivesService,GetRecentLivesService,RecentViewWriter}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveViewerCounter,LiveChatCounter,RecentViewRecorder}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/service/{LiveListCacheSync,RefreshLiveListService,SettleChatCountsService,ChatCountWriter,GetLiveService,GetUpcomingLivesService,GetRecentLivesService,RecentViewWriter}.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/adapter/**"
-  - "apps/live-app/src/main/java/com/sapari/liveapp/scheduler/LiveListRefreshScheduler.java"
-  - "apps/live-app/src/main/java/com/sapari/liveapp/config/LiveListSchedulingConfig.java"
+  - "apps/live-app/src/main/java/com/sapari/liveapp/scheduler/{LiveListRefreshScheduler,ChatCountSettleScheduler}.java"
+  - "apps/live-app/src/main/java/com/sapari/liveapp/config/{LiveListSchedulingConfig,ChatCountSchedulingConfig}.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/controller/live/RecentLiveController.java"
   - "db/migration/live/*.sql"
   - "modules/live/live-core/src/main/java/com/sapari/live/domain/repository/**/*"
@@ -34,6 +34,12 @@ invariants. What and why only; how lives in the named class's comment.
   check would leak room existence. Hibernate emits **`for no key update`**, not `for update`; don't grep for
   the latter and conclude the lock is missing.
 - `status`/`streamInfo`/`scheduledAt` are mapped by hand, not auto-mapped — why: `LiveRoomMapper`.
+- **`chat_count` is written only by the settle job's conditional UPDATE — the entity maps it read-only**
+  (`SettleChatCountsService`, `LiveRoomEntity`). `chat_counted_at IS NULL` = not counted yet, or never broadcast
+  (cancelled/expired before start — never a candidate), so `0` alone never means "no chat"; the entity does not map
+  `chat_counted_at`, so a reader needs it from the query. A settled value is final — to recount (e.g. Mongo pointed
+  at the wrong DB, which counts `0` without error), set `chat_counted_at = NULL` for the affected `chat_counted_at`
+  window. Accepted gaps → `SettleChatCountsService`.
 - **Live list = Redis, DB is the source.** `GET /rooms` reads Redis only (`LiveRoomCache`). Every transition into
   `Live` registers and every exit removes via `LiveListCacheSync`; a new exit (e.g. into `Suspended`)
   is covered by §Design-time invariants. Store failures are swallowed + counted on purpose; `RefreshLiveListService` (15s, no ShedLock —

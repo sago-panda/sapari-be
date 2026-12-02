@@ -127,4 +127,18 @@ public interface LiveRoomRepository {
      * @return 올린 방 수
      */
     int recoverStuckReplays(Instant endedBefore);
+
+    /**
+     * 채팅 수를 아직 확정하지 않은 종료 방 id — {@code endedBefore} 전에 끝난 Ended·Cancelled 방 중 방송을 시작했던
+     * 것만(시작 전 취소는 채팅이 없다), 오래된 순으로 최대 {@code limit} 건. 오래된 순인 건 {@code limit} 때문이다.
+     */
+    List<UUID> findChatCountCandidates(Instant endedBefore, int limit);
+
+    /**
+     * 채팅 수를 확정한다. 아직 확정하지 않은 방에만 쓴다 — 검사와 쓰기가 한 문장이라 여러 인스턴스가 같은 방을 세도
+     * 한 번만 쓴다. {@code updated_at} 은 건드리지 않는다 — 집계 확정은 방을 바꾼 것이 아니다.
+     *
+     * @return 썼으면 true. false 면 다른 인스턴스가 먼저 확정했다 — 정상.
+     */
+    boolean settleChatCount(UUID roomId, int chatCount, Instant countedAt);
 }

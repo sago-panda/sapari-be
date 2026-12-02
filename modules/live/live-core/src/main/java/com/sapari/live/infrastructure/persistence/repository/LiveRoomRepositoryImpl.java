@@ -249,6 +249,16 @@ public class LiveRoomRepositoryImpl implements LiveRoomRepository {
         return liveRoomJpaRepository.recoverStuckReplays(endedBefore);
     }
 
+    @Override
+    public List<UUID> findChatCountCandidates(Instant endedBefore, int limit){
+        return liveRoomJpaRepository.findChatCountCandidates(endedBefore, limit);
+    }
+
+    @Override
+    public boolean settleChatCount(UUID roomId, int chatCount, Instant countedAt){
+        return liveRoomJpaRepository.settleChatCount(roomId, chatCount, countedAt) == 1;
+    }
+
     private static final com.sapari.live.infrastructure.persistence.entity.VodStatus REPLAY_READY =
             com.sapari.live.infrastructure.persistence.entity.VodStatus.READY;
 }

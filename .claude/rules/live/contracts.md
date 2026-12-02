@@ -1,7 +1,8 @@
 ---
 paths:
   - "modules/live/live-api/src/main/java/**/*"
-  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveEventPublisher,RoomEndedSignal}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveEventPublisher,RoomEndedSignal,LiveChatCounter}.java"
+  - "modules/live/live-core/src/main/java/com/sapari/live/application/service/SettleChatCountsService.java"
   - "modules/live/live-core/src/main/java/com/sapari/live/infrastructure/redis/{RedisLiveEventPublisher,LiveRedisKeys}.java"
   - "modules/chat/chat-core/src/main/java/com/sapari/chat/application/handler/LiveRoomEndedHandler.java"
   - "modules/chat/chat-core/src/main/java/com/sapari/chat/application/port/LiveRoomEndedSource.java"
@@ -25,3 +26,6 @@ fact's home is named, not repeated.
   `RedisLiveEventPublisher`/`LiveRedisKeys` ↔ `RedisLiveRoomEndedSource`/`LiveRoomEndedHandler`.
 - **Room-token claims and the `exp` cap are read by streaming-app** (`ChatSessionRegistry`); changing a claim or
   the cap is a cross-domain change → enter rules §Room token, `modules/live/AGENTS.md` §Design-time invariants.
+- **Chat count is read from chat after the room ends** (`GetChatMessageCountUseCase` ↔ `LiveChatCounter`). The
+  settle delay must outlast the ended signal's latency (post-commit media cleanup, then `ChatSessionRegistry`'s
+  room-alive recheck) — lengthening either side means revisiting `SettleChatCountsService.DELAY`.

@@ -96,7 +96,9 @@ public class LiveRoomEntity extends UuidTimeEntity {
     @Column(nullable = false)
     private int uniqueViewers = 0;
 
-    @Column(nullable = false)
+    // 확정 잡의 조건부 UPDATE(settleChatCount)만 쓴다 — 엔티티는 모든 컬럼을 UPDATE 하므로, 쓰기 가능하면 종료 방을
+    // 저장하는 경로가 그 전에 읽어 둔 0 으로 결과를 되돌린다(vod_status 와 같은 이유). 삽입 값은 DB 기본값 0.
+    @Column(nullable = false, insertable = false, updatable = false)
     private int chatCount = 0;
 
     @Column(nullable = false)
