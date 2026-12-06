@@ -1,6 +1,7 @@
 ---
 paths:
   - "apps/live-app/src/main/java/com/sapari/liveapp/controller/webhook/**"
+  - "common/security-jwt/src/main/java/com/sapari/common/securityjwt/jwt/SessionRevocationNotice*.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/security/Webhook*.java"
   - "apps/live-app/src/main/java/com/sapari/liveapp/config/WebhookRateLimitConfig.java"
   - "modules/live/live-core/src/main/java/com/sapari/live/application/port/{LiveWebhookEvent,LiveWebhookHandler,WebhookVerifier}.java"
@@ -31,3 +32,18 @@ through a bounded stream, not `@RequestBody byte[]`.
   `ingress_started` cheaply. rps limiting belongs upstream. Counter is per-instance.
   **Accepted: a dropped `ingress_started` is recovered only by `expire-ready`'s threshold**, so the room sits in
   `Ready` until then. Whether LiveKit re-sends after a 429 is not visible from this repo.
+
+## Session revocation notice (SPR-230)
+
+`POST /webhooks/session-revocations`, `permitAll` — api-app (homelab) tells this app a login session was revoked,
+since the two zones do not share Redis. Auth is the body signature on the **user-token RS256 key**; `typ`·`aud`
+keep a notice and an access token from standing in for each other, and `exp` is capped at the access lifetime
+plus clock skew → `SessionRevocationNoticeCodec`. Records on the existing revocation key, kept until `exp` (not
+just the access lifetime, or a sender clock ahead of ours reopens the last token); `TokenRevocationFilter` is
+unchanged; replay is harmless (idempotent) → `SessionRevocationWebhookController`.
+
+- **Unlike LiveKit, failure is not swallowed:** a store failure is 5xx so the sender (SPR-231) retries; 401 is
+  final. The sender must retry 429/5xx with backoff until the notice's `exp`.
+- **Accepted: it shares the `/webhooks/` rate-limit bucket with LiveKit**, so a forged flood at
+  `/webhooks/livekit` can 429 a real notice — recovered by the sender's retry. Restricting this path to the
+  homelab egress IP upstream is the infra-side fix.

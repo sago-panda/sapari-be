@@ -346,6 +346,8 @@ public class LiveSecurityConfig {
                         // 여는 대신 도달 자체를 끊는다. 되돌리려면 인그레스 제한을 먼저 만들 것.
                         // LiveKit webhook — Spring Security가 아니라 본문 서명(LiveKit JWT)으로 인증하므로 열어둔다.
                         .requestMatchers(HttpMethod.POST, "/webhooks/livekit").permitAll()
+                        // api-app 의 세션 폐기 알림 — 같은 이유로 본문 서명(사용자 토큰 키 RS256)으로 인증한다.
+                        .requestMatchers(HttpMethod.POST, "/webhooks/session-revocations").permitAll()
                         // 공개 조회를 명시한다. 이후 추가되는 GET은 자동 공개하지 않는다.
                         //
                         // ⚠️ dev 가 와일드카드(`GET /api/v1/lives/**` permitAll)를 이 목록으로 조였고,
