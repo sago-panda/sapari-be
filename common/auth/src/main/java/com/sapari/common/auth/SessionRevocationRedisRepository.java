@@ -3,6 +3,7 @@ package com.sapari.common.auth;
 import lombok.RequiredArgsConstructor;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Set;
 import java.util.UUID;
 
@@ -37,6 +38,18 @@ public class SessionRevocationRedisRepository implements SessionRevocationStore,
                         REVOKED_VALUE,
                         Duration.ofSeconds(jwtProperties.accessTokenExpirationSeconds())
                 );
+    }
+
+    /**
+     * access 수명과 {@code until} 까지 남은 시간 중 긴 쪽 동안 폐기 상태로 저장한다.
+     */
+    @Override
+    public void revokeUntil(UUID sessionId, Instant until) {
+        Duration accessLifetime = Duration.ofSeconds(jwtProperties.accessTokenExpirationSeconds());
+        Duration untilExpiry = Duration.between(timeProvider.now(), until);
+        stringRedisTemplate.opsForValue()
+                .set(createKey(sessionId), REVOKED_VALUE,
+                        untilExpiry.compareTo(accessLifetime) > 0 ? untilExpiry : accessLifetime);
     }
 
     @Override
