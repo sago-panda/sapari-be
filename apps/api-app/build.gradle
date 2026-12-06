@@ -25,6 +25,8 @@ dependencies {
     testImplementation "com.navercorp.fixturemonkey:fixture-monkey-starter:1.1.19"
     testImplementation 'org.springframework.boot:spring-boot-webmvc-test'
     testImplementation 'org.springframework.security:spring-security-test'
+    testImplementation 'org.testcontainers:testcontainers'                  // 세션 폐기 알림 큐(Redis)
+    testImplementation(testFixtures(project(':common:security-jwt')))      // JwtTestKeys
 }
 
 tasks.register("prepareKotlinBuildScriptModel"){}
