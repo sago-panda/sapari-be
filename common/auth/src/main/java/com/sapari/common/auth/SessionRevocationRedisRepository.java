@@ -4,6 +4,7 @@ import lombok.RequiredArgsConstructor;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.List;
 import java.util.Set;
 import java.util.UUID;
 
@@ -53,7 +54,7 @@ public class SessionRevocationRedisRepository implements SessionRevocationStore,
     }
 
     @Override
-    public void revokeAll(UUID userId) {
+    public List<UUID> revokeAll(UUID userId) {
         String userSessionsKey = TokenStoreKeys.REFRESH_TOKEN_USER_SESSIONS_PREFIX + userId;
         ZSetOperations<String, String> zSetOperations = stringRedisTemplate.opsForZSet();
         zSetOperations.removeRangeByScore(
@@ -64,12 +65,12 @@ public class SessionRevocationRedisRepository implements SessionRevocationStore,
 
         Set<String> sessionIds = zSetOperations.range(userSessionsKey, 0, -1);
         if (sessionIds == null || sessionIds.isEmpty()) {
-            return;
+            return List.of();
         }
 
-        for (String sessionId : sessionIds) {
-            revoke(UUID.fromString(sessionId));
-        }
+        List<UUID> revoked = sessionIds.stream().map(UUID::fromString).toList();
+        revoked.forEach(this::revoke);
+        return revoked;
     }
 
     /**

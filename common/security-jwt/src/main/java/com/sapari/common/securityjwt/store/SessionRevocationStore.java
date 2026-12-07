@@ -1,6 +1,7 @@
 package com.sapari.common.securityjwt.store;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 
 public interface SessionRevocationStore {
@@ -17,7 +18,7 @@ public interface SessionRevocationStore {
     void revokeUntil(UUID sessionId, Instant until);
 
     /**
-     * 사용자의 모든 로그인 세션을 폐기 상태로 등록한다.
+     * 사용자의 모든 로그인 세션을 폐기 상태로 등록하고, 폐기한 세션 id 를 돌려준다 — 다른 존에 알릴 때 쓴다.
      */
-    void revokeAll(UUID userId);
+    List<UUID> revokeAll(UUID userId);
 }

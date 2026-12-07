@@ -125,6 +125,15 @@ seller:
 # user.mutation.lock-timeout-ms: 2000          # optional — 회원 정보 변경 시 행 잠금 대기 상한
 
 sapari:
+  # 세션 폐기 알림(SPR-231) — 로그아웃·refresh 재사용 감지·탈퇴로 폐기한 세션을 live-app 에 알린다.
+  # 두 앱은 Redis 를 공유하지 않아, 알리지 않으면 live-app 이 그 토큰을 access 만료까지 받아 준다.
+  # 비어 있으면(로컬·홈랩 단독) 알림이 꺼지고 큐도 쌓이지 않는다. 알림은 위 jwt 서명키로 서명한다.
+  session-revocation-notice:
+    url: ${LIVE_APP_SESSION_REVOCATION_URL:}     # optional, 예: https://<live-app>/webhooks/session-revocations
+    # connect-timeout: 1s                        # optional
+    # read-timeout: 2s                           # optional
+    # retry-delay: 5s                            # optional — 429·5xx·연결 실패 뒤 다시 보내기까지
+
   # 프로필 이미지 저장소. 로컬은 MinIO 등 S3 호환 저장소를 가리키면 된다.
   storage:
     object:

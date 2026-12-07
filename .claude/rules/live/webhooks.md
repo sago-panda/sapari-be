@@ -42,8 +42,8 @@ plus clock skew → `SessionRevocationNoticeCodec`. Records on the existing revo
 just the access lifetime, or a sender clock ahead of ours reopens the last token); `TokenRevocationFilter` is
 unchanged; replay is harmless (idempotent) → `SessionRevocationWebhookController`.
 
-- **Unlike LiveKit, failure is not swallowed:** a store failure is 5xx so the sender (SPR-231) retries; 401 is
-  final. The sender must retry 429/5xx with backoff until the notice's `exp`.
+- **Unlike LiveKit, failure is not swallowed:** a store failure is 5xx so the sender retries; 401 is final.
+  The sender retries 429/5xx until the notice's `exp` → api-app `SessionRevocationNoticeSender`.
 - **Accepted: it shares the `/webhooks/` rate-limit bucket with LiveKit**, so a forged flood at
   `/webhooks/livekit` can 429 a real notice — recovered by the sender's retry. Restricting this path to the
   homelab egress IP upstream is the infra-side fix.
