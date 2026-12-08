@@ -84,6 +84,15 @@ DDL is owned by **Flyway**, not Hibernate (`ddl-auto` never creates). Runner liv
   `contextLoads` stays green on a local database that predates the migration. The guard fires on a real
   run (`bootRun` / deployed pod), which is where it matters; locally, run `migrate.sh` against your DB, or
   set `live.reconcile.enabled=false` to take the jobs down with it.
+- **Deployment prerequisite — the migration leads, notification-app follows** (SPR-234). Inbox rows go to monthly
+  (UTC) partitions with no DEFAULT partition, so a month without one rejects every INSERT. The migration creates this
+  month + 3; after that notification-app's daily job extends it through the same DB function
+  (`ensure_monthly_partitions`), which the app also runs once at boot. `PartitionBootGuard` then refuses to boot
+  without this and next month's partitions; while a pod stays up, the net is the
+  `notification.partitions.months_ahead` gauge — alert below 2 **and** on NaN/absent (a DB read failure makes it
+  NaN, and `< 2` is false on NaN).
+  - The same migration **drops and recreates** `notification_schema.notifications` as a partitioned table and stops
+    itself if the V1 table has any row (it never deletes rows silently).
 - **Removed live-app config keys must leave every deployed yaml/env before the upgrade**, or the app refuses
   to boot → `.claude/rules/live/reconcile.md`.
 - **Before a bulk UPDATE of `live_schema.live_room.status`, disable the orphan-media job and rolling-restart

@@ -1,0 +1,37 @@
+# notification-app 설정 템플릿.
+#
+# application*.yaml 은 .gitignore 대상이라 저장소에 없다 — "어떤 키가 필요한지"를 아는 방법이 이 파일뿐이다.
+# 키를 추가·삭제하면 여기도 같이 고칠 것.
+#
+# 사용법: cp application.yaml.example application.yaml 후 아래 값을 채운다.
+#
+# ⚠️ 표기 규칙
+#   REQUIRED  운영에서 반드시 주입. 기본값을 두면 그 값으로 조용히 뜬다.
+#   optional  코드에 기본값이 있어 미설정이 정상. 여기 적힌 건 그 코드 기본값이다.
+#
+# ⚠️ 이 파일에 실제 자격증명을 넣지 말 것. 전부 자리표시자다.
+#
+# ⚠️ 배포 순서: 마이그레이션(db/migration/notification)이 앱보다 먼저다. 이번 달·다음 달 알림함 파티션이
+#    없으면 앱이 뜨지 않는다(PartitionBootGuard).
+
+spring:
+  application:
+    name: notification-app
+
+  datasource:
+    url: ${NOTIFICATION_DB_URL:jdbc:postgresql://localhost:5432/sapari}
+    username: ${POSTGRES_USER:sapari}
+    password: ${POSTGRES_PASSWORD:}          # REQUIRED (운영)
+
+notification:
+  partition:
+    # optional — 월 파티션 생성 잡 주기(UTC). 3개월 앞까지 만들어 두므로 하루 한 번이면 충분하다.
+    cron: "0 0 3 * * *"
+
+# 헬스(k8s 프로브: /actuator/health/liveness · /readiness)와 프로메테우스 스크레이프.
+# 이 앱에는 사용자 엔드포인트가 없다 — 이 포트를 클러스터 밖에 열지 말 것.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,prometheus
