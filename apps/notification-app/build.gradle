@@ -1,0 +1,36 @@
+dependencies {
+    implementation 'org.springframework.boot:spring-boot-starter'
+    implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+
+    runtimeOnly 'org.postgresql:postgresql'
+
+    testImplementation 'org.springframework.boot:spring-boot-starter-test'
+    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // 스키마는 운영과 같은 러너(Flyway)로 운영 마이그레이션 파일을 그대로 돌려 세운다.
+    // 버전 선언은 live-app 과 같은 BOM 을 쓴다.
+    testImplementation platform('org.testcontainers:testcontainers-bom:1.20.4')
+    testImplementation 'org.testcontainers:junit-jupiter'
+    testImplementation 'org.testcontainers:postgresql'
+    testRuntimeOnly 'org.postgresql:postgresql'
+    testImplementation 'org.flywaydb:flyway-core'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
+}
+
+tasks.register("prepareKotlinBuildScriptModel"){}
+
+// 테스트가 db/migration/notification 의 SQL 을 런타임에 읽는다. Gradle 이 모르는 입력이면
+// 마이그레이션만 바꾼 변경에서 test 가 UP-TO-DATE 로 건너뛴다.
+tasks.named('test') {
+    inputs.dir(rootProject.file('db/migration/notification'))
+            .withPropertyName('notificationMigrations')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+bootJar {
+    enabled = true
+}
+
+jar {
+    enabled = false
+}
