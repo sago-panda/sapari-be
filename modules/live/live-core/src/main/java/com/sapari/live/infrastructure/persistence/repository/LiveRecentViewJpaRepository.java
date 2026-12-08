@@ -33,6 +33,24 @@ public interface LiveRecentViewJpaRepository extends JpaRepository<LiveRecentVie
             """, nativeQuery = true)
     int upsert(@Param("userId") UUID userId, @Param("roomId") UUID roomId, @Param("viewedAt") Instant viewedAt);
 
+    /**
+     * {@code viewedAt < before} 인 행을 최대 {@code limit} 건 지운다. 한 번에 다 지우지 않는 건 긴 잠금·큰 WAL 을
+     * 피하려는 것이다. 바깥 {@code WHERE} 에도 조건을 다시 건다 — 고른 뒤 그 회원이 다시 입장해 시각이 갱신된 행은
+     * 지우지 않는다(Postgres 가 갱신된 행에 바깥 조건을 다시 잰다). 오래된 순으로 고른다 — {@code viewed_at} 인덱스를
+     * 타고, 락 없이 여러 인스턴스가 같이 돌아도 같은 순서로 행을 집어 서로 엇갈려 기다릴 일이 줄어든다.
+     */
+    @Modifying
+    @Query(value = """
+            DELETE FROM live_schema.live_recent_views
+             WHERE (user_id, live_room_id) IN (
+                     SELECT user_id, live_room_id FROM live_schema.live_recent_views
+                      WHERE viewed_at < :before
+                      ORDER BY viewed_at
+                      LIMIT :limit)
+               AND viewed_at < :before
+            """, nativeQuery = true)
+    int deleteViewedBefore(@Param("before") Instant before, @Param("limit") int limit);
+
     /** 최근 본 목록 첫 페이지. 인덱스 {@code (user_id, viewed_at DESC, live_room_id DESC)} 와 같은 정렬. */
     @Query("""
             SELECT v FROM LiveRecentViewEntity v

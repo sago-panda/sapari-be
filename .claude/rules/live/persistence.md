@@ -48,6 +48,5 @@ invariants. What and why only; how lives in the named class's comment.
   out. Cursor key precision → `GetUpcomingLivesService`.
 - **Recent views** (`GET /recent`, SPR-172): only a successful **member** entry is recorded, after the token is
   issued, and recording never fails or delays `enter` — drops are counted (`RecentViewRecorder`, `RecentViewConfig`).
-  One row per (user, room), listed for 90 days.
-  ⚠️ **Retention unresolved (follow-up ticket)**: viewing history is per-member behaviour data, yet neither
-  >90-day rows nor withdrawn members' rows are ever deleted.
+  One row per (user, room), listed for 90 days; rows past that are deleted daily (`PurgeRecentViewsService`, SPR-208).
+  ⚠️ **Withdrawn members' rows are never deleted** — live does not subscribe to user's `user:account:withdrawing` yet (follow-up).

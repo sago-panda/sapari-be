@@ -16,13 +16,20 @@ class LiveReconcilePropertiesTest {
 
         assertThat(properties.endStaleLive().batchSize()).isEqualTo(10);
         assertThat(properties.expireReady().batchSize()).isEqualTo(20);
+        assertThat(properties.expireReady().scheduledGrace()).isEqualTo(Duration.ofMinutes(60));
+    }
+
+    @Test
+    void scheduledGraceMustBePositive() {
+        assertThatThrownBy(() -> new LiveReconcileProperties.ExpireReady(null, null, Duration.ZERO, null))
+                .isInstanceOf(IllegalArgumentException.class);
     }
 
     @Test
     void jobSpecificBatchSizesMustBePositive() {
         assertThatThrownBy(() -> new LiveReconcileProperties.EndStaleLive(Duration.ofHours(1), 0, null))
                 .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> new LiveReconcileProperties.ExpireReady(Duration.ofHours(1), -1, null))
+        assertThatThrownBy(() -> new LiveReconcileProperties.ExpireReady(Duration.ofHours(1), -1, null, null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -31,7 +38,7 @@ class LiveReconcilePropertiesTest {
         assertThatThrownBy(() -> new LiveReconcileProperties.EndStaleLive(
                 Duration.ofHours(1), 10, Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LiveReconcileProperties.ExpireReady(
-                Duration.ofHours(1), 20, Duration.ofMinutes(-1))).isInstanceOf(IllegalArgumentException.class);
+                Duration.ofHours(1), 20, null, Duration.ofMinutes(-1))).isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LiveReconcileProperties.OrphanMedia(Duration.ofMinutes(15), Duration.ZERO)).isInstanceOf(IllegalArgumentException.class);
     }
 
@@ -44,7 +51,7 @@ class LiveReconcilePropertiesTest {
         LiveReconcileProperties.EndStaleLive endStale =
                 new LiveReconcileProperties.EndStaleLive(null, null, Duration.ofMinutes(25));
         LiveReconcileProperties.ExpireReady expireReady =
-                new LiveReconcileProperties.ExpireReady(null, null, Duration.ofMinutes(50));
+                new LiveReconcileProperties.ExpireReady(null, null, null, Duration.ofMinutes(50));
 
         assertThat(endStale.roundBudget()).isEqualTo(Duration.ofMinutes(20));
         assertThat(expireReady.roundBudget()).isEqualTo(Duration.ofMinutes(40));

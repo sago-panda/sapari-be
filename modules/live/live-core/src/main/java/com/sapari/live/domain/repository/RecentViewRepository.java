@@ -16,4 +16,7 @@ public interface RecentViewRepository {
      * {@code afterViewedAt}·{@code afterRoomId} 가 둘 다 null 이면 첫 페이지, 아니면 그 키보다 뒤(keyset).
      */
     List<RecentView> findRecent(UUID userId, Instant since, Instant afterViewedAt, UUID afterRoomId, int limit);
+
+    /** {@code viewedAt < before} 인 기록을 최대 {@code limit} 건 지우고 지운 수를 돌려준다. 트랜잭션은 {@code RecentViewPurgeWriter} 가 연다. */
+    int deleteViewedBefore(Instant before, int limit);
 }

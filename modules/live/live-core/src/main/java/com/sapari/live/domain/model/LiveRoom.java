@@ -238,6 +238,24 @@ public record LiveRoom(
     }
 
     /**
+     * 예약 시각이 한참 지나도록 시작하지 않은 Scheduled 방을 종료한다(SPR-208). 판매자가 정한 취소가 아니라
+     * 시스템 만료라 {@code Cancelled} 가 아니라 {@link #expire} 와 같은 {@code Ended}(방송 시각 없음)다.
+     *
+     * <p>{@code scheduledBefore} 는 배치가 후보를 고를 때 쓴 기준이다. 후보 조회와 이 전이 사이에 판매자가
+     * 예약을 미래로 옮겼으면 더는 만료 대상이 아니므로, 잠금 아래에서 다시 잰다.
+     */
+    public LiveRoom expireUnstarted(Instant now, Instant scheduledBefore){
+        if (!(this.status instanceof LiveStatus.Scheduled scheduled)
+                || scheduled.scheduledAt().isAfter(scheduledBefore)) {
+            throw new InvalidLiveStateException(LiveErrorCode.LIVE_END_NOT_ALLOWED, this.id != null ? this.id.toString() : "알 수 없는 방");
+        }
+        return toBuilder()
+                .status(new LiveStatus.Ended(null, now, null))
+                .updatedAt(now)
+                .build();
+    }
+
+    /**
      * 판매자가 예약을 취소한다. Scheduled 에서만 허용한다 — Ready 는 OBS 연결 webhook 과 경합하므로
      * 만료 배치에 맡긴다. 방송된 적이 없으므로 RoomEnded 를 발행하지 않는다(호출자 책임).
      */

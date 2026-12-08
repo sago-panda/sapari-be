@@ -124,6 +124,14 @@ public class LiveRoomRepositoryImpl implements LiveRoomRepository {
     }
 
     @Override
+    public List<UUID> findOverdueScheduledRoomIds(Instant scheduledBefore, int limit){
+        return liveRoomJpaRepository.findByLiveStatusAndScheduledAtBeforeOrderByScheduledAtAsc(
+                LiveRoomStatus.SCHEDULED, scheduledBefore, Limit.of(limit)
+                ).stream().map(LiveRoomEntity::getId)
+                .toList();
+    }
+
+    @Override
     public List<UUID> findExpiredReadyRoomIds(Instant threshold, int limit){
         return liveRoomJpaRepository.findByLiveStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
                 LiveRoomStatus.READY, threshold, Limit.of(limit)

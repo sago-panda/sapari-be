@@ -57,6 +57,7 @@ public class LiveReconcileConfig {
         return new ExpiredReadyReconcilePolicy(
                 properties.expireReady().threshold(),
                 properties.expireReady().batchSize(),
+                properties.expireReady().scheduledGrace(),
                 properties.expireReady().roundBudget());
     }
 }

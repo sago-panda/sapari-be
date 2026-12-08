@@ -35,6 +35,9 @@ public interface LiveRoomRepository {
      */
     List<UUID> findExpiredReadyRoomIds(Instant threshold, int limit);
 
+    /** 예약 시각이 {@code scheduledBefore} 보다 이른 Scheduled 방 id — 오래된 예약부터. 만료 판정은 잠금 아래에서 다시 한다. */
+    List<UUID> findOverdueScheduledRoomIds(Instant scheduledBefore, int limit);
+
     /**
      * 아직 ingress 가 없는 Scheduled RTMP 방에만 RTMP ingress 를 배정한다. 검사와 쓰기가 한 문장이라
      * 동시 요청 중 하나만 성공한다 — {@code prepare} 는 외부 호출을 트랜잭션 밖에 두려고 행 잠금을

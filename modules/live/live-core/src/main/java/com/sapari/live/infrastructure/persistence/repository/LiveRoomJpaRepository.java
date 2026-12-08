@@ -91,6 +91,10 @@ public interface LiveRoomJpaRepository extends JpaRepository<LiveRoomEntity, UUI
                                      @Param("scheduled") LiveRoomStatus scheduled,
                                      @Param("now") Instant now);
 
+    /** 시작하지 않은 예약 방 만료용(SPR-208). (status, scheduled_at) 인덱스를 탄다. */
+    List<LiveRoomEntity> findByLiveStatusAndScheduledAtBeforeOrderByScheduledAtAsc(
+            LiveRoomStatus liveStatus, Instant scheduledBefore, Limit limit);
+
     /** Ready 고착 판정용. arm 시각이 곧 updated_at 이라 "시작 버튼 이후 경과"를 잰다. */
     List<LiveRoomEntity> findByLiveStatusAndUpdatedAtBeforeOrderByUpdatedAtAsc(
             LiveRoomStatus liveStatus, Instant threshold, Limit limit);

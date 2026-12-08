@@ -45,6 +45,7 @@ import com.sapari.live.application.port.RoomSummary;
 import com.sapari.live.application.port.SfuRoomResult;
 import com.sapari.live.domain.exception.LiveMediaException;
 import com.sapari.live.infrastructure.config.LiveKitProperties;
+import com.sapari.global.time.TimeProvider;
 import com.sapari.global.validator.UrlValidator;
 
 @Slf4j
@@ -60,10 +61,12 @@ public class LiveKitMediaManager implements LiveMediaManager {
     // 업로더 미등록(= ABR 불가)이거나 master 업로드가 실패했을 때 강등해서 서빙하는 대표 화질.
     // 업로더가 있으면 publishMaster 가 master.m3u8 을 게시하고 그 URL 을 쓴다.
     private static final HlsRendition DEFAULT_RENDITION = HlsRendition.P720;
+    private static final String INGRESS_NAME_PREFIX = "rtmp-";
     private final EgressServiceClient egressServiceClient;
     private final IngressServiceClient ingressServiceClient;
     // master 업로더(NCP 어댑터)는 링크 확정 후 빈으로 등록 — 없으면 720p 강등(ObjectProvider로 선택 주입)
     private final ObjectProvider<MasterPlaylistPublisher> masterPlaylistPublisher;
+    private final TimeProvider timeProvider;
 
     @Override
     public SfuRoomResult createRoom(UUID roomId){
@@ -119,7 +122,7 @@ public class LiveKitMediaManager implements LiveMediaManager {
     public IngressResult createIngress(UUID roomId, UUID sellerId){
         try {
             Response<IngressInfo> response = ingressServiceClient.createIngress(
-                    "rtmp-" + roomId,      // name — 대시보드 식별용 라벨(자유 문자열), 방 바인딩은 roomName 이 담당
+                    ingressName(roomId),   // name — 라벨 + 생성 시각(ingressCreatedAt), 방 바인딩은 roomName 이 담당
                     roomId.toString(),     // roomName — 이 ingress 가 publish 할 방
                     sellerId.toString(),   // participantIdentity
                     sellerId.toString(),   // participantName
@@ -197,7 +200,7 @@ public class LiveKitMediaManager implements LiveMediaManager {
                 return List.of();
             }
             return response.body().stream()
-                    .map(info -> new IngressSummary(info.getIngressId(), info.getRoomName(), isPublishing(info)))
+                    .map(this::toSummary)
                     .toList();
         } catch (LiveMediaException e) {
             throw e;
@@ -584,11 +587,7 @@ public class LiveKitMediaManager implements LiveMediaManager {
             }
             //매핑해서 반환
             return response.body().stream()
-                    .map(info -> new IngressSummary(
-                            info.getIngressId(),
-                            info.getRoomName(),
-                            isPublishing(info)
-                    ))
+                    .map(this::toSummary)
                     .toList();
         }catch (LiveMediaException e){
             throw e;
@@ -670,6 +669,34 @@ public class LiveKitMediaManager implements LiveMediaManager {
         } catch (Exception e) {
             log.error("LiveKit 방별 Egress 조회 실패: roomId={}", roomId, e);
             throw new LiveMediaException("방별 Egress 조회 중 오류", e);
+        }
+    }
+
+    private IngressSummary toSummary(IngressInfo info){
+        return new IngressSummary(info.getIngressId(), info.getRoomName(), isPublishing(info), ingressCreatedAt(info));
+    }
+
+    /**
+     * ingress 이름에 생성 시각(epoch ms)을 넣는다. LiveKit 의 {@code IngressInfo} 에는 생성 시각이 없고
+     * ({@code state.startedAt} 은 송출 시작이다), 고아 정리는 "방금 만들어 아직 DB 에 안 실린 ingress" 를
+     * 그 ingress 자기 나이로 가려야 한다 — 방의 {@code updated_at} 으로 재면 오래된 방에서 키를 재발급하는
+     * 찰나에 새 ingress 가 고아로 보여 지워진다(SPR-208).
+     */
+    private String ingressName(UUID roomId){
+        return INGRESS_NAME_PREFIX + roomId + "-" + timeProvider.now().toEpochMilli();
+    }
+
+    /** {@link #ingressName} 형식이 아니면(이 규칙 전에 만든 ingress 등) null — 생성 시각을 모른다. */
+    private Instant ingressCreatedAt(IngressInfo info){
+        String prefix = INGRESS_NAME_PREFIX + info.getRoomName() + "-";
+        String name = info.getName();
+        if (name == null || !name.startsWith(prefix)) {
+            return null;
+        }
+        try {
+            return Instant.ofEpochMilli(Long.parseLong(name.substring(prefix.length())));
+        } catch (NumberFormatException e) {
+            return null;
         }
     }
 

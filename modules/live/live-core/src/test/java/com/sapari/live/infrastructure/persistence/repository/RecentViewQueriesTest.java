@@ -103,6 +103,27 @@ class RecentViewQueriesTest {
     }
 
     @Test
+    @DisplayName("정리 — 기준보다 오래된 행만 묶음 크기만큼 지우고, 기준 시각 그대로인 행은 남긴다")
+    void deleteViewedBeforeRemovesOnlyOldRowsInBatches() {
+        UUID other = UUID.randomUUID();
+        repository.upsert(new RecentView(userId, UUID.randomUUID(), T.minusSeconds(3)));
+        repository.upsert(new RecentView(userId, UUID.randomUUID(), T.minusSeconds(2)));
+        repository.upsert(new RecentView(other, UUID.randomUUID(), T.minusSeconds(1)));
+        RecentView boundary = new RecentView(userId, UUID.randomUUID(), T);
+        RecentView recent = new RecentView(other, UUID.randomUUID(), T.plusSeconds(1));
+        repository.upsert(boundary);
+        repository.upsert(recent);
+
+        assertThat(repository.deleteViewedBefore(T, 2)).isEqualTo(2);
+        assertThat(repository.deleteViewedBefore(T, 2)).isEqualTo(1);
+        assertThat(repository.deleteViewedBefore(T, 2)).isZero();
+
+        entityManager.clear();
+        assertThat(all(userId)).containsExactly(boundary);
+        assertThat(all(other)).containsExactly(recent);
+    }
+
+    @Test
     @DisplayName("같은 (회원, 방) 을 두 번 쓰면 한 행이고 시각은 늦은 쪽")
     void upsertKeepsOneRow() {
         UUID roomId = UUID.randomUUID();
