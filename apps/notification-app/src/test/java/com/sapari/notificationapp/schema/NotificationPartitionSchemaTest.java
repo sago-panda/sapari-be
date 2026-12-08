@@ -95,7 +95,7 @@ class NotificationPartitionSchemaTest {
                     (source_event_id, type, audience_kind, audience_ref, title, message, created_at, audience_until)
                 VALUES (?, 'LIVE_STARTING', 'LIVE_ROOM', ?, 't', 'm', ?, ?)
                 ON CONFLICT DO NOTHING
-                """, sourceEventId, UUID.randomUUID().toString(), createdAt, createdAt.plusMinutes(30));
+                """, sourceEventId, UUID.randomUUID(), createdAt, createdAt.plusMinutes(30));
     }
 
     private int insertIgnoringDuplicate(UUID userId, UUID sourceEventId, OffsetDateTime createdAt) {

@@ -30,12 +30,17 @@ import com.sapari.notificationapp.support.NotificationDatabase;
 @Testcontainers
 class NotificationInboxIndexPlanTest {
 
+    /** 뱃지의 7일 창 하한 대신 쓰는 표본 안의 시각 — 이번 달 시작 + 38,880초(10.8시간). */
+    static final String WINDOW_FROM =
+            "(date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + interval '38880 seconds'";
+
     @Container
     static final PostgreSQLContainer<?> POSTGRES = NotificationDatabase.container();
 
     static JdbcTemplate jdbc;
     static UUID someUser;
     static UUID heavyUser;
+    static UUID badgeUser;
 
     @BeforeAll
     static void seed() {
@@ -58,15 +63,23 @@ class NotificationInboxIndexPlanTest {
                        (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + n * interval '1 second'
                 FROM generate_series(1, 5000) n
                 """, heavyUser);
-        // 브로드캐스트: 방 2,000개 × 2행을 이번 달 첫 시간대에 흩는다.
+        // 브로드캐스트: 방 20,000개 × 2행을 이번 달 시작부터 1초 간격으로 흩는다(약 11시간). 창(WINDOW_FROM)
+        // 안에는 뒤쪽 약 1,100행이 든다.
+        jdbc.execute("CREATE TABLE public.rooms AS SELECT gen_random_uuid() AS id, r FROM generate_series(1, 20000) r");
         jdbc.execute("""
                 INSERT INTO notification_schema.notification_broadcasts
                     (source_event_id, type, audience_kind, audience_ref, title, message, created_at, audience_until)
-                SELECT gen_random_uuid(), 'LIVE_STARTING', 'LIVE_ROOM', 'room-' || r, 't', 'm',
-                       (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + (r * 2 + k) * interval '1 second',
+                SELECT gen_random_uuid(), 'LIVE_STARTING', 'LIVE_ROOM', rooms.id, 't', 'm',
+                       (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + (rooms.r * 2 + k) * interval '1 second',
                        (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + interval '1 day'
-                FROM generate_series(1, 2000) r CROSS JOIN generate_series(0, 1) k
+                FROM public.rooms CROSS JOIN generate_series(0, 1) k
                 """);
+        // 뱃지 사용자: 방 1,000개(20개마다 하나)를 구독. 그중 창 안에 든 방은 r = 19,440 … 20,000 의 29개 → 뱃지 58건.
+        badgeUser = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO notification_schema.live_audiences (room_id, user_id, subscribed_at, version)
+                SELECT id, ?, now() - r * interval '1 minute', 1 FROM public.rooms WHERE r % 20 = 0
+                """, badgeUser);
         // 라이브 구독 사본: 사용자 300명 × 방 30개, 그중 1/5 은 구독을 끊은 묘비 행.
         jdbc.execute("""
                 INSERT INTO notification_schema.live_audiences (room_id, user_id, subscribed_at, unsubscribed_at, version)
@@ -109,15 +122,40 @@ class NotificationInboxIndexPlanTest {
 
     @Test
     void 뱃지의_브로드캐스트_창은_힙을_읽지_않는다() {
-        // 창 하한을 이번 달 시작 + 1시간으로 둔다 — 표본 4,000행 중 뒤쪽 일부만 창 안에 든다.
         String plan = explain("""
                 SELECT audience_ref, audience_until, revoked_at, inserted_at
                 FROM notification_schema.notification_broadcasts
-                WHERE audience_kind = 'LIVE_ROOM'
-                  AND created_at >= (date_trunc('month', now() AT TIME ZONE 'UTC') AT TIME ZONE 'UTC') + interval '1 hour'
-                """);
+                WHERE audience_kind = 'LIVE_ROOM' AND created_at >= """ + WINDOW_FROM);
 
         assertThat(plan).contains("Index Only Scan").contains("Heap Fetches: 0");
+    }
+
+    /**
+     * 뱃지 조인은 <b>브로드캐스트 쪽(창 안 행)에서 출발해</b> 내 방 목록을 해시로 맞춘다 — 그래서 비용이 내 방 수가
+     * 아니라 창 안 행 수에 묶인다. 해시로 만드는 쪽(Hash 노드 아래)이 live_audiences 인지를 단언한다.
+     * audience_ref 가 문자열이면 조인에 캐스트가 필요하고, 캐스트를 room_id 쪽에 걸면 출발이 내 방 쪽으로
+     * 뒤집힌다(리뷰어 실측) — 그래서 audience_ref 는 uuid 다.
+     */
+    @Test
+    void 뱃지는_창_안_브로드캐스트에서_출발해_내_방을_해시로_맞춘다() {
+        String badge = """
+                SELECT count(*) FROM (
+                    SELECT 1 FROM notification_schema.notification_broadcasts b
+                    JOIN notification_schema.live_audiences a ON a.room_id = b.audience_ref
+                    WHERE a.user_id = ? AND b.audience_kind = 'LIVE_ROOM' AND b.created_at >= """ + WINDOW_FROM + """
+                    LIMIT 100
+                ) t
+                """;
+
+        String plan = explain(badge, badgeUser);
+        Long count = jdbc.queryForObject(badge, Long.class, badgeUser);
+
+        assertThat(plan).contains("Hash Join");
+        String hashed = plan.substring(plan.indexOf("->  Hash  "));
+        String probe = plan.substring(plan.indexOf("Hash Join"), plan.indexOf("->  Hash  "));
+        assertThat(probe).contains("notification_broadcasts").doesNotContain("live_audiences");
+        assertThat(hashed).contains("live_audiences").doesNotContain("notification_broadcasts");
+        assertThat(count).isEqualTo(58L);
     }
 
     @Test

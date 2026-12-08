@@ -48,20 +48,38 @@ class NotificationAppBootTest {
         }
     }
 
+    /** 생성 잡이 한동안 안 돌았던 DB(긴 중단·늦은 첫 배포). 앱이 스스로 고칠 수 있으니 고치고 뜬다. */
     @Test
-    void 다음_달_파티션이_없으면_뜨지_않는다() {
+    void 다음_달_파티션이_없으면_만들고_뜬다() {
         YearMonth next = YearMonth.now(ZoneOffset.UTC).plusMonths(1);
-        jdbc.execute("DROP TABLE notification_schema.notifications_%04d%02d".formatted(next.getYear(), next.getMonthValue()));
+        String table = "notification_schema.notifications_%04d%02d".formatted(next.getYear(), next.getMonthValue());
+        jdbc.execute("DROP TABLE " + table);
 
-        assertThatThrownBy(this::start).rootCause()
-                .isInstanceOf(IllegalStateException.class)
-                .hasMessageContaining("알림함 파티션이 없다");
+        try (ConfigurableApplicationContext context = start()) {
+            assertThat(jdbc.queryForObject("SELECT to_regclass(?) IS NOT NULL", Boolean.class, table)).isTrue();
+        }
+    }
+
+    /** 고칠 수 없는 상태 — 마이그레이션이 안 돈 DB(같은 컨테이너의 빈 데이터베이스)에서는 뜨지 않는다. */
+    @Test
+    void 마이그레이션이_안_돈_DB_에서는_뜨지_않는다() {
+        jdbc.execute("DROP DATABASE IF EXISTS unmigrated");
+        jdbc.execute("CREATE DATABASE unmigrated");
+        String url = POSTGRES.getJdbcUrl().replace("/" + POSTGRES.getDatabaseName(), "/unmigrated");
+
+        assertThatThrownBy(() -> start(url))
+                .hasStackTraceContaining("알림함 파티션을 만들 수 없다")
+                .rootCause().hasMessageContaining("schema \"notification_schema\" does not exist");
     }
 
     private ConfigurableApplicationContext start() {
+        return start(POSTGRES.getJdbcUrl());
+    }
+
+    private ConfigurableApplicationContext start(String url) {
         return new SpringApplicationBuilder(NotificationAppApplication.class)
                 .properties(
-                        "spring.datasource.url=" + POSTGRES.getJdbcUrl(),
+                        "spring.datasource.url=" + url,
                         "spring.datasource.username=" + POSTGRES.getUsername(),
                         "spring.datasource.password=" + POSTGRES.getPassword(),
                         "server.port=0")

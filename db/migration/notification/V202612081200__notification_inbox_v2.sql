@@ -51,7 +51,7 @@ CREATE TABLE notification_schema.notification_broadcasts (
     source_event_id uuid         NOT NULL,
     type            varchar(35)  NOT NULL,
     audience_kind   varchar(20)  NOT NULL,                -- LIVE_ROOM | ALL_MARKETING
-    audience_ref    varchar(64),                          -- LIVE_ROOM 이면 roomId
+    audience_ref    uuid,                                 -- LIVE_ROOM 이면 roomId. uuid 인 이유는 뱃지 조인 주석
     title           varchar(255) NOT NULL,
     message         text         NOT NULL,
     reference_id    uuid,
@@ -67,14 +67,21 @@ CREATE UNIQUE INDEX uq_notification_broadcasts_source_event
 -- 알림함: 내가 구독한 방마다 읽는다.
 CREATE INDEX ix_notification_broadcasts_audience
     ON notification_schema.notification_broadcasts (audience_kind, audience_ref, created_at DESC);
--- 뱃지: 최근 7일 창의 행에서 출발해 내 방 목록과 맞춘다 — 창 부분을 힙 없이 읽는다.
+-- 뱃지: 최근 7일 창의 행에서 출발해 내 방 목록(live_audiences.room_id, uuid)과 맞춘다 — 창 부분을 힙 없이
+-- 읽는다. audience_ref 가 문자열이면 조인마다 캐스트가 필요하고, 캐스트를 room_id 쪽에 걸면 플래너의 출발이
+-- 내 방 쪽으로 뒤집혀 비용이 내 방 수에 묶인다. 그래서 같은 타입(uuid)으로 둔다.
 CREATE INDEX ix_notification_broadcasts_window
     ON notification_schema.notification_broadcasts (audience_kind, created_at DESC)
     INCLUDE (audience_ref, audience_until, revoked_at, inserted_at);
 
 -- 월 파티션을 이번 달(UTC)부터 months_ahead 달 뒤까지 만든다. 이미 있는 것은 건너뛰고, 만든 수를 돌려준다.
 -- notification-app 의 생성 잡이 같은 함수를 부른다 — 이름·경계 규칙이 한 자리에 있게.
--- 여러 인스턴스가 동시에 불러도 트랜잭션 advisory lock 이 한 번에 하나만 들인다.
+-- 경계는 UTC 월이다. KST 세션의 \d+ 나 INSERT 실패 메시지에는 '2026-12-01 09:00:00+09' 처럼 세션 TZ 로
+-- 표시될 뿐 같은 순간이다.
+-- 지난달은 만들지 않는다 — 그 달이 이번 달일 때 이미 만들어졌다. 없는 과거는 이 마이그레이션이 돈 달보다
+-- 앞의 달뿐이고, 그 달의 늦은 이벤트는 INSERT 가 실패한다.
+-- 여러 인스턴스가 동시에 불러도 트랜잭션 advisory lock 이 한 번에 하나만 들인다. 1-인자(bigint) 형태라
+-- 2-인자 형태로 잡는 다른 잠금(스케줄러 리더 잠금 등)과 키 공간이 겹치지 않는다.
 CREATE FUNCTION notification_schema.ensure_monthly_partitions(months_ahead int)
     RETURNS int
     LANGUAGE plpgsql

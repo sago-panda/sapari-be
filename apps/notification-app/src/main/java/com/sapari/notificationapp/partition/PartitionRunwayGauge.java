@@ -14,7 +14,9 @@ import org.springframework.jdbc.core.JdbcTemplate;
  * 그래서 잡이 마지막에 본 값을 들고 있지 않고 <b>스크레이프마다 DB 카탈로그를 읽는다</b> — 들고 있으면 잡이 죽은
  * 순간의 값에 멈춰 줄어들지 않는다. 읽는 것은 {@code to_regclass} 몇 번이라 테이블 크기와 무관하다.
  *
- * <p>이번 달 파티션부터 없으면 -1 이다.
+ * <p>이번 달 파티션부터 없으면 -1 이다. DB 를 읽지 못하면 micrometer 가 예외를 삼키고 NaN 을 낸다(다른 지표는
+ * 영향 없음). {@code < 2} 비교는 NaN 에서 거짓이라 울리지 않으므로, 경보 규칙은 NaN·부재({@code absent()})도
+ * 같이 잡아야 한다.
  */
 public class PartitionRunwayGauge implements MeterBinder {
 
