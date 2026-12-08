@@ -135,6 +135,9 @@ class NotificationInboxIndexPlanTest {
      * 아니라 창 안 행 수에 묶인다. 해시로 만드는 쪽(Hash 노드 아래)이 live_audiences 인지를 단언한다.
      * audience_ref 가 문자열이면 조인에 캐스트가 필요하고, 캐스트를 room_id 쪽에 걸면 출발이 내 방 쪽으로
      * 뒤집힌다(리뷰어 실측) — 그래서 audience_ref 는 uuid 다.
+     *
+     * <p>줄인 질의다 — 노출 조건(revoked_at·audience_until)과 broadcast_reads 반조인이 없다. 운영 뱃지 질의의 출발
+     * 쪽을 고정한 것이 아니고, 조건을 다 붙인 질의는 따로 잰다.
      */
     @Test
     void 뱃지는_창_안_브로드캐스트에서_출발해_내_방을_해시로_맞춘다() {
