@@ -1,6 +1,9 @@
 dependencies {
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'org.springframework.boot:spring-boot-starter-jdbc'
+    // 헬스(k8s 프로브)와 "남은 파티션 개월 수" 게이지. 스크레이프 엔드포인트는 코드가 직접 참조하지 않는다.
+    implementation 'org.springframework.boot:spring-boot-starter-actuator'
+    runtimeOnly 'io.micrometer:micrometer-registry-prometheus'
 
     runtimeOnly 'org.postgresql:postgresql'
 

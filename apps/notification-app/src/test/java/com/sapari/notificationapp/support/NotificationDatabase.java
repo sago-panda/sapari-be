@@ -5,6 +5,7 @@ import java.nio.file.Path;
 import javax.sql.DataSource;
 
 import org.flywaydb.core.Flyway;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.testcontainers.containers.PostgreSQLContainer;
 
@@ -42,6 +43,15 @@ public final class NotificationDatabase {
                 .target(target)
                 .load()
                 .migrate();
+    }
+
+    /**
+     * 컨테이너를 테스트끼리 공유하므로, 앞 테스트가 지운 파티션을 되살려 다음 테스트를 마이그레이션 직후 상태로 둔다.
+     * 마이그레이션이 만드는 범위(이번 달 + 3개월)와 같다.
+     */
+    public static void restorePartitions(DataSource dataSource) {
+        new JdbcTemplate(dataSource)
+                .queryForObject("SELECT notification_schema.ensure_monthly_partitions(3)", Integer.class);
     }
 
     /** 작업 디렉터리는 모듈(apps/notification-app)이라 저장소 루트로 두 단계 올라간다. */
