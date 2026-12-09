@@ -126,9 +126,9 @@ public class InboxService implements InboxUseCase {
     @Transactional
     public void read(ReadNotificationCommand command) {
         if (command.source() == InboxSource.PERSONAL) {
-            inboxRepository.markPersonalRead(command.userId(), command.id());
+            inboxRepository.markPersonalRead(command.userId(), command.id(), command.createdAt());
         } else {
-            inboxRepository.markBroadcastRead(command.userId(), command.id());
+            inboxRepository.markBroadcastRead(command.userId(), command.id(), command.createdAt());
         }
     }
 

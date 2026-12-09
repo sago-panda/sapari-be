@@ -33,9 +33,9 @@ public interface InboxRepository {
     /** 창 안 내가 볼 수 있는 안 읽은 브로드캐스트 수, {@code cap} 까지. */
     int countUnreadBroadcasts(UUID userId, Instant from, Instant readThrough, int cap);
 
-    void markPersonalRead(UUID userId, UUID id);
+    void markPersonalRead(UUID userId, UUID id, Instant createdAt);
 
-    void markBroadcastRead(UUID userId, UUID id);
+    void markBroadcastRead(UUID userId, UUID id, Instant createdAt);
 
     /** 워터마크를 DB 시각 − δ 로. */
     void markAllRead(UUID userId, Duration personalDelta, Duration broadcastsDelta);

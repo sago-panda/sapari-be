@@ -64,13 +64,13 @@ public class InboxRepositoryImpl implements InboxRepository {
     }
 
     @Override
-    public void markPersonalRead(UUID userId, UUID id) {
-        notificationJpaRepository.markRead(userId, id);
+    public void markPersonalRead(UUID userId, UUID id, Instant createdAt) {
+        notificationJpaRepository.markRead(userId, id, createdAt);
     }
 
     @Override
-    public void markBroadcastRead(UUID userId, UUID id) {
-        broadcastJpaRepository.markRead(userId, id);
+    public void markBroadcastRead(UUID userId, UUID id, Instant createdAt) {
+        broadcastJpaRepository.markRead(userId, id, createdAt);
     }
 
     @Override

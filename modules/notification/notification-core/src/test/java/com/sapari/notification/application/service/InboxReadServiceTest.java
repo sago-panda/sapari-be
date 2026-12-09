@@ -95,7 +95,7 @@ class InboxReadServiceTest extends AbstractNotificationPersistenceTest {
         fixtures.marketingBroadcast(minutesAgo(20));                                   // 셈
         fixtures.marketingBroadcast(at8Days);                                          // 7일 밖
         UUID readMarketing = fixtures.marketingBroadcast(minutesAgo(21));
-        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, readMarketing));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, readMarketing, minutesAgo(21)));
 
         assertThat(inbox.unreadCount(user).count()).isEqualTo(3);
         assertBadgeMatchesList();
@@ -124,9 +124,9 @@ class InboxReadServiceTest extends AbstractNotificationPersistenceTest {
         UUID other = fixtures.personal(user, minutesAgo(11), false);
         UUID broadcast = broadcastFor(minutesAgo(12), UNTIL, minutesAgo(300), null, null);
 
-        inbox.read(new ReadNotificationCommand(user, InboxSource.PERSONAL, personal));
-        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, broadcast));
-        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, broadcast));   // 두 번 읽어도 된다
+        inbox.read(new ReadNotificationCommand(user, InboxSource.PERSONAL, personal, minutesAgo(10)));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, broadcast, minutesAgo(12)));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, broadcast, minutesAgo(12)));   // 두 번 읽어도 된다
 
         assertThat(inbox.unreadCount(user).count()).isEqualTo(1);
         assertThat(firstPage(user).content())
@@ -139,10 +139,28 @@ class InboxReadServiceTest extends AbstractNotificationPersistenceTest {
         UUID stranger = UUID.randomUUID();
         UUID theirs = fixtures.personal(stranger, minutesAgo(10), false);
 
-        inbox.read(new ReadNotificationCommand(user, InboxSource.PERSONAL, theirs));
-        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, UUID.randomUUID()));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.PERSONAL, theirs, minutesAgo(10)));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, UUID.randomUUID(), minutesAgo(10)));
 
         assertThat(inbox.unreadCount(stranger).count()).isEqualTo(1);
+        assertThat(jdbc.queryForObject(
+                "SELECT count(*) FROM notification_schema.broadcast_reads WHERE user_id = ?", Long.class, user))
+                .isZero();
+    }
+
+    /**
+     * 읽음은 id 와 created_at(파티션 키)으로 찾는다 — 목록이 준 값을 그대로 돌려받는다. 다른 created_at 이면 그 행이
+     * 아니므로 아무 일도 없다.
+     */
+    @Test
+    void 생성_시각이_다르면_읽음으로_바뀌지_않는다() {
+        UUID personal = fixtures.personal(user, minutesAgo(10), false);
+        UUID broadcast = broadcastFor(minutesAgo(12), UNTIL, minutesAgo(300), null, null);
+
+        inbox.read(new ReadNotificationCommand(user, InboxSource.PERSONAL, personal, minutesAgo(11)));
+        inbox.read(new ReadNotificationCommand(user, InboxSource.BROADCAST, broadcast, minutesAgo(13)));
+
+        assertThat(inbox.unreadCount(user).count()).isEqualTo(2);
         assertThat(jdbc.queryForObject(
                 "SELECT count(*) FROM notification_schema.broadcast_reads WHERE user_id = ?", Long.class, user))
                 .isZero();

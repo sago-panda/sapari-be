@@ -130,6 +130,63 @@ class InboxServiceTest extends AbstractNotificationPersistenceTest {
                 .containsExactlyInAnyOrder(shown, lateSubscriber, unsubscribedAfter, unsubscribedBeforeUntil);
     }
 
+    /**
+     * 방마다 페이지 크기만큼 자르기 전에 노출 조건을 건다 — 끊은 뒤에 생긴 행이나 무효가 된 행이 그 방의 최신
+     * 자리를 다 차지해도, 그 앞의 보이는 행이 밀려나지 않는다.
+     */
+    @Test
+    void 한_방의_최신_행이_전부_안_보여도_그_앞의_보이는_행이_나온다() {
+        UUID room = UUID.randomUUID();
+        fixtures.subscribe(user, room, minutesAgo(300), minutesAgo(100));
+        UUID visible = fixtures.liveBroadcast(room, minutesAgo(200), minutesAgo(190));
+        for (int i = 0; i < 5; i++) {
+            fixtures.liveBroadcast(room, minutesAgo(10 + i), NOW.plus(1, ChronoUnit.HOURS));
+        }
+        UUID revokedRoom = UUID.randomUUID();
+        fixtures.subscribe(user, revokedRoom, minutesAgo(300), null);
+        UUID notRevoked = fixtures.liveBroadcast(revokedRoom, minutesAgo(210), NOW.plus(1, ChronoUnit.HOURS));
+        for (int i = 0; i < 5; i++) {
+            fixtures.liveBroadcast(revokedRoom, minutesAgo(20 + i), NOW.plus(1, ChronoUnit.HOURS), minutesAgo(1));
+        }
+
+        assertThat(ids(inbox.list(new InboxQuery(user, null, 2)))).containsExactly(visible, notRevoked);
+    }
+
+    /** 마케팅 흐름도 하한·무효·커서를 지킨다. */
+    @Test
+    void 마케팅_흐름도_하한과_무효와_커서를_지킨다() {
+        fixtures.marketingConsent(user, true, NOW.minus(200, ChronoUnit.DAYS));
+        UUID old = fixtures.marketingBroadcast(NOW.minus(100, ChronoUnit.DAYS));
+        UUID second = fixtures.marketingBroadcast(minutesAgo(2));
+        UUID first = fixtures.marketingBroadcast(minutesAgo(1));
+        jdbc.update("UPDATE notification_schema.notification_broadcasts SET revoked_at = now() WHERE id = ?",
+                fixtures.marketingBroadcast(minutesAgo(3)));
+
+        CursorPage<InboxItemView> firstPage = inbox.list(new InboxQuery(user, null, 5));
+        CursorPage<InboxItemView> secondPage = inbox.list(new InboxQuery(user, firstPage.nextCursor(), 5));
+
+        assertThat(ids(firstPage)).containsExactly(first, second);
+        assertThat(ids(secondPage)).containsExactly(old);
+        assertThat(secondPage.hasNext()).isFalse();
+    }
+
+    /**
+     * 한 방에 보이는 행이 페이지보다 많으면 그 방의 최신 행부터 나온다. 방 안의 ORDER BY 를 지우는 변이는 이 테스트로
+     * 못 잡는다 — 플래너가 (created_at DESC) 인덱스 순서로 읽어 결과가 같다(입력 순서를 뒤집어도 같았다).
+     */
+    @Test
+    void 한_방의_행은_최신부터_나온다() {
+        UUID room = UUID.randomUUID();
+        fixtures.subscribe(user, room, minutesAgo(300), null);
+        List<UUID> oldestFirst = new java.util.ArrayList<>();
+        for (int i = 5; i >= 1; i--) {
+            oldestFirst.add(fixtures.liveBroadcast(room, minutesAgo(i), NOW.plus(1, ChronoUnit.HOURS)));
+        }
+
+        assertThat(ids(inbox.list(new InboxQuery(user, null, 2))))
+                .containsExactly(oldestFirst.get(4), oldestFirst.get(3));
+    }
+
     /** 방 하나에 브로드캐스트 하나. 방마다 구독 구간을 따로 둔다. */
     private UUID broadcastFor(Instant created, Instant until, Instant subscribedAt, Instant unsubscribedAt,
                               Instant revokedAt) {

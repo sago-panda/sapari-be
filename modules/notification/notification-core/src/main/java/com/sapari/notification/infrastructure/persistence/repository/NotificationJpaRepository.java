@@ -39,10 +39,13 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
     int countUnread(@Param("userId") UUID userId, @Param("from") Instant from,
                     @Param("readThrough") Instant readThrough, @Param("cap") int cap);
 
-    @Modifying
-    @Query(nativeQuery = true, value = """
+    /** created_at(파티션 키)으로 그 달 파티션만 건드린다. 실행 계획 테스트가 같은 문장을 EXPLAIN 한다. */
+    String MARK_READ_SQL = """
             UPDATE notification_schema.notifications SET is_read = true
-            WHERE id = :id AND user_id = :userId AND is_read = false
-            """)
-    int markRead(@Param("userId") UUID userId, @Param("id") UUID id);
+            WHERE id = :id AND created_at = :createdAt AND user_id = :userId AND is_read = false
+            """;
+
+    @Modifying
+    @Query(nativeQuery = true, value = MARK_READ_SQL)
+    int markRead(@Param("userId") UUID userId, @Param("id") UUID id, @Param("createdAt") Instant createdAt);
 }

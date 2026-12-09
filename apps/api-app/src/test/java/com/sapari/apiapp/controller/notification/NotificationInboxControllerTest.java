@@ -108,18 +108,21 @@ class NotificationInboxControllerTest {
 
         mvc.perform(post("/api/v1/notifications/read")
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"source\": \"BROADCAST\", \"id\": \"" + id + "\"}"))
+                        .content("{\"source\": \"BROADCAST\", \"id\": \"" + id
+                                + "\", \"createdAt\": \"2026-12-08T00:00:00.123456Z\"}"))
                 .andExpect(status().isNoContent());
 
-        verify(useCase).read(new ReadNotificationCommand(USER_ID, InboxSource.BROADCAST, id));
+        verify(useCase).read(new ReadNotificationCommand(USER_ID, InboxSource.BROADCAST, id,
+                Instant.parse("2026-12-08T00:00:00.123456Z")));
     }
 
     @Test
-    void 출처나_id_가_없거나_모르는_출처면_400() throws Exception {
+    void 출처나_id_나_생성_시각이_없거나_모르는_출처면_400() throws Exception {
         for (String body : new String[]{
                 "{\"id\": \"" + UUID.randomUUID() + "\"}",
                 "{\"source\": \"PERSONAL\"}",
-                "{\"source\": \"SOMETHING\", \"id\": \"" + UUID.randomUUID() + "\"}"}) {
+                "{\"source\": \"SOMETHING\", \"id\": \"" + UUID.randomUUID() + "\"}",
+                "{\"source\": \"PERSONAL\", \"id\": \"" + UUID.randomUUID() + "\"}"}) {
             mvc.perform(post("/api/v1/notifications/read").contentType(MediaType.APPLICATION_JSON).content(body))
                     .andExpect(status().isBadRequest());
         }
