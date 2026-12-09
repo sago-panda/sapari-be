@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":modules:seller:seller-api"))
     implementation(project(":modules:seller:seller-core"))
     implementation(project(":modules:notification:notification-api"))
+    implementation(project(":common:page"))   // 알림함 목록 응답(CursorPage)
     implementation(project(":modules:notification:notification-core"))
     implementation(project(":modules:user:user-core"))
     implementation(project(":storage:redis-core"))

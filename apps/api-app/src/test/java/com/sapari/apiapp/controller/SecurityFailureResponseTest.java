@@ -35,6 +35,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.sapari.apiapp.config.ApiSecurityConfig;
 import com.sapari.apiapp.controller.customer.CustomerAuthController;
 import com.sapari.apiapp.controller.notification.NotificationDeviceTokenController;
+import com.sapari.apiapp.controller.notification.NotificationInboxController;
+import com.sapari.apiapp.controller.notification.NotificationSettingsController;
 import com.sapari.apiapp.controller.seller.SellerAuthController;
 import com.sapari.common.securityjwt.store.AccessTokenRevocationChecker;
 import com.sapari.common.securityjwt.store.SessionRevocationChecker;
@@ -49,13 +51,18 @@ import com.sapari.customer.port.CustomerAuthUseCase;
 import com.sapari.seller.command.SellerLogoutCommand;
 import com.sapari.seller.port.SellerAuthUseCase;
 import com.sapari.notification.port.DeviceTokenUseCase;
+import com.sapari.notification.port.InboxUseCase;
+import com.sapari.notification.port.NotificationSettingsUseCase;
 
-@WebMvcTest(controllers = {CustomerAuthController.class, SellerAuthController.class, NotificationDeviceTokenController.class})
+@WebMvcTest(controllers = {CustomerAuthController.class, SellerAuthController.class, NotificationDeviceTokenController.class,
+        NotificationSettingsController.class, NotificationInboxController.class})
 @Import({
         // 중첩 TestApplication 은 컴포넌트 스캔을 하지 않아 컨트롤러를 직접 올린다(로그아웃처럼 필터를 통과하는 요청용).
         CustomerAuthController.class,
         SellerAuthController.class,
         NotificationDeviceTokenController.class,
+        NotificationSettingsController.class,
+        NotificationInboxController.class,
         ApiSecurityConfig.class,
         com.sapari.common.web.config.CommonWebMvcConfig.class,
         TimeProvider.class,
@@ -76,6 +83,12 @@ class SecurityFailureResponseTest {
 
     @MockitoBean
     private DeviceTokenUseCase deviceTokenUseCase;
+
+    @MockitoBean
+    private NotificationSettingsUseCase notificationSettingsUseCase;
+
+    @MockitoBean
+    private InboxUseCase inboxUseCase;
 
     @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
@@ -127,6 +140,9 @@ class SecurityFailureResponseTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"token\": \"fcm-token\"}"))
                 .andExpect(status().isUnauthorized());
+        // 매처 /api/v1/notifications/** 가 뒤 세그먼트 없는 목록 경로도 덮는다(컨트롤러 없이 재면 401, 대조 경로 404).
+        mockMvc.perform(get("/api/v1/notifications")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/notifications/settings")).andExpect(status().isUnauthorized());
     }
 
     @Test
