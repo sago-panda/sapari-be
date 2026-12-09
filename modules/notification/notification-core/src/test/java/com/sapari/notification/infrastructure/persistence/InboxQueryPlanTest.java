@@ -98,7 +98,11 @@ class InboxQueryPlanTest extends AbstractNotificationPersistenceTest {
 
     /**
      * 하나 읽음은 created_at(파티션 키)으로 그 달 파티션 하나만 건드린다. 없으면 보존 기간의 파티션마다 Update 노드와
-     * 잠금이 생긴다(리뷰어 실측: 파티션 8개에 8개). 실행하지 않고 계획만 본다 — 값이 상수로 들어가 계획 시점에 줄어든다.
+     * 잠금이 생긴다(리뷰어 실측: 파티션 8개에 8개). 실행하지 않고 계획만 본다.
+     *
+     * <p>지키는 것은 프루닝이고, "Update 노드 1개" 는 값이 상수로 계획될 때의 지표다. 바인드 값이 generic plan 으로
+     * 계획되면 Update 노드는 파티션 수만큼 남고 스캔이 실행 시작에 잘린다(Subplans Removed) — 운영 계획에서 그
+     * 모양을 회귀로 읽지 않는다.
      */
     @Test
     void 하나_읽음은_그_달_파티션만_건드린다() {

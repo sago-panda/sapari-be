@@ -171,20 +171,30 @@ class InboxServiceTest extends AbstractNotificationPersistenceTest {
     }
 
     /**
-     * 한 방에 보이는 행이 페이지보다 많으면 그 방의 최신 행부터 나온다. 방 안의 ORDER BY 를 지우는 변이는 이 테스트로
-     * 못 잡는다 — 플래너가 (created_at DESC) 인덱스 순서로 읽어 결과가 같다(입력 순서를 뒤집어도 같았다).
+     * 흐름 안의 행이 페이지보다 많고 두 달 파티션에 걸치면, 흐름마다 자르기 전에 최신순으로 정렬해야 한다 — 정렬이
+     * 없으면 파티션을 오래된 달부터 이어 붙인 순서에서 잘라 오래된 행이 남는다. 지난달 행을 먼저 넣고 이번 달 행을
+     * 뒤에 둔다. 라이브(한 방)와 마케팅 두 흐름 모두.
      */
     @Test
-    void 한_방의_행은_최신부터_나온다() {
+    void 흐름_안의_행이_두_달에_걸쳐도_최신부터_나온다() {
         UUID room = UUID.randomUUID();
-        fixtures.subscribe(user, room, minutesAgo(300), null);
-        List<UUID> oldestFirst = new java.util.ArrayList<>();
-        for (int i = 5; i >= 1; i--) {
-            oldestFirst.add(fixtures.liveBroadcast(room, minutesAgo(i), NOW.plus(1, ChronoUnit.HOURS)));
+        fixtures.subscribe(user, room, NOW.minus(60, ChronoUnit.DAYS), null);
+        fixtures.marketingConsent(user, true, NOW.minus(60, ChronoUnit.DAYS));
+        // 지난달 행이 흐름의 limit(페이지 3 + 1)보다 많아야, 정렬 없이 자르면 이번 달 행이 하나도 안 남는다.
+        for (int i = 0; i < 5; i++) {
+            Instant lastMonth = NOW.minus(40, ChronoUnit.DAYS).plus(i, ChronoUnit.MINUTES);
+            fixtures.liveBroadcast(room, lastMonth, lastMonth.plus(1, ChronoUnit.HOURS));
+            fixtures.marketingBroadcast(lastMonth.plus(30, ChronoUnit.SECONDS));
         }
+        UUID newestLive = fixtures.liveBroadcast(room, minutesAgo(1), NOW.plus(1, ChronoUnit.HOURS));
+        UUID nextLive = fixtures.liveBroadcast(room, minutesAgo(3), NOW.plus(1, ChronoUnit.HOURS));
+        fixtures.liveBroadcast(room, minutesAgo(5), NOW.plus(1, ChronoUnit.HOURS));
+        UUID newestMarketing = fixtures.marketingBroadcast(minutesAgo(2));
+        fixtures.marketingBroadcast(minutesAgo(4));
+        fixtures.marketingBroadcast(minutesAgo(6));
 
-        assertThat(ids(inbox.list(new InboxQuery(user, null, 2))))
-                .containsExactly(oldestFirst.get(4), oldestFirst.get(3));
+        assertThat(ids(inbox.list(new InboxQuery(user, null, 3))))
+                .containsExactly(newestLive, newestMarketing, nextLive);
     }
 
     /** 방 하나에 브로드캐스트 하나. 방마다 구독 구간을 따로 둔다. */
