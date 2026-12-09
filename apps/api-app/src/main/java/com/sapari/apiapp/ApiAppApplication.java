@@ -9,11 +9,13 @@ import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 @SpringBootApplication(scanBasePackages = "com.sapari")
 @EnableJpaRepositories(basePackages = {
         "com.sapari.seller.infrastructure.persistence",
-        "com.sapari.user.infrastructure.persistence"
+        "com.sapari.user.infrastructure.persistence",
+        "com.sapari.notification.infrastructure.persistence"
 })
 @EntityScan(basePackages = {
         "com.sapari.seller.infrastructure.persistence",
-        "com.sapari.user.infrastructure.persistence"
+        "com.sapari.user.infrastructure.persistence",
+        "com.sapari.notification.infrastructure.persistence"
 })
 @ConfigurationPropertiesScan
 public class ApiAppApplication {

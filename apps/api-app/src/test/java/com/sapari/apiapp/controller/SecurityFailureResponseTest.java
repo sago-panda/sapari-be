@@ -34,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.sapari.apiapp.config.ApiSecurityConfig;
 import com.sapari.apiapp.controller.customer.CustomerAuthController;
+import com.sapari.apiapp.controller.notification.NotificationDeviceTokenController;
 import com.sapari.apiapp.controller.seller.SellerAuthController;
 import com.sapari.common.securityjwt.store.AccessTokenRevocationChecker;
 import com.sapari.common.securityjwt.store.SessionRevocationChecker;
@@ -47,12 +48,14 @@ import com.sapari.customer.command.CustomerLogoutCommand;
 import com.sapari.customer.port.CustomerAuthUseCase;
 import com.sapari.seller.command.SellerLogoutCommand;
 import com.sapari.seller.port.SellerAuthUseCase;
+import com.sapari.notification.port.DeviceTokenUseCase;
 
-@WebMvcTest(controllers = {CustomerAuthController.class, SellerAuthController.class})
+@WebMvcTest(controllers = {CustomerAuthController.class, SellerAuthController.class, NotificationDeviceTokenController.class})
 @Import({
         // 중첩 TestApplication 은 컴포넌트 스캔을 하지 않아 컨트롤러를 직접 올린다(로그아웃처럼 필터를 통과하는 요청용).
         CustomerAuthController.class,
         SellerAuthController.class,
+        NotificationDeviceTokenController.class,
         ApiSecurityConfig.class,
         com.sapari.common.web.config.CommonWebMvcConfig.class,
         TimeProvider.class,
@@ -70,6 +73,9 @@ class SecurityFailureResponseTest {
 
     @MockitoBean
     private SellerAuthUseCase sellerAuthUseCase;
+
+    @MockitoBean
+    private DeviceTokenUseCase deviceTokenUseCase;
 
     @MockitoBean
     private JwtTokenProvider jwtTokenProvider;
@@ -106,6 +112,33 @@ class SecurityFailureResponseTest {
                 .andExpect(jsonPath("$.success").value(false))
                 .andExpect(jsonPath("$.error.status").value(401))
                 .andExpect(jsonPath("$.error.message").value("인증이 필요합니다."));
+    }
+
+    @Test
+    @DisplayName("미인증 사용자가 알림 API에 접근하면 401 ErrorResponse를 반환한다")
+    void unauthenticatedNotificationRequestReturnsUnauthorized() throws Exception {
+        mockMvc.perform(post("/api/v1/notifications/device-tokens")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\": \"fcm-token\", \"platform\": \"IOS\"}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.error.status").value(401));
+        mockMvc.perform(post("/api/v1/notifications/device-tokens/unregister")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"token\": \"fcm-token\"}"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("구매자·판매자 모두 알림 API를 쓴다 — 판매자 알림도 푸시로 간다")
+    void bothRolesReachNotificationApi() throws Exception {
+        for (String role : new String[]{"USER", "SELLER"}) {
+            mockMvc.perform(post("/api/v1/notifications/device-tokens")
+                            .with(user("019e6e30-ea61-7392-8123-1047154d4660").roles(role))
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content("{\"token\": \"fcm-token\", \"platform\": \"IOS\"}"))
+                    .andExpect(status().isNoContent());
+        }
     }
 
     @Test
