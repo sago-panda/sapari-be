@@ -183,3 +183,10 @@ sapari:
         api-key: ${SOLAPI_API_KEY:}
         api-secret: ${SOLAPI_API_SECRET:}
         from: ${SOLAPI_FROM:}
+    # 알림함 "전체 읽음" 워터마크 = DB now() − δ. δ 는 그 출처의 알림 행을 쓰는 트랜잭션 길이의 상한이다
+    # (짧으면 커밋 중이던 행을 읽음으로 삼키고, 길면 누르기 직전 δ 안의 행이 안 읽음으로 남는다 — 안전한 쪽).
+    inbox:
+      personal-read-delta: 5s                                     # optional — 자리값
+      # REQUIRED — 브로드캐스트 쓰기 트랜잭션의 문장 수 상한(5) × statement_timeout + 여유. statement_timeout
+      # 운영값이 정해지면 그 식으로 계산해 넣는다. 짐작으로 기본값을 두지 않았다.
+      broadcasts-read-delta: ${NOTIFICATION_BROADCASTS_READ_DELTA:}

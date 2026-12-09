@@ -2,6 +2,7 @@ package com.sapari.notification.infrastructure.persistence.repository;
 
 import lombok.RequiredArgsConstructor;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -50,5 +51,30 @@ public class InboxRepositoryImpl implements InboxRepository {
             return Set.of();
         }
         return Set.copyOf(broadcastJpaRepository.findReadIds(userId, broadcastIds));
+    }
+
+    @Override
+    public int countUnreadPersonal(UUID userId, Instant from, Instant readThrough, int cap) {
+        return notificationJpaRepository.countUnread(userId, from, readThrough, cap);
+    }
+
+    @Override
+    public int countUnreadBroadcasts(UUID userId, Instant from, Instant readThrough, int cap) {
+        return broadcastJpaRepository.countUnread(userId, from, readThrough, cap);
+    }
+
+    @Override
+    public void markPersonalRead(UUID userId, UUID id) {
+        notificationJpaRepository.markRead(userId, id);
+    }
+
+    @Override
+    public void markBroadcastRead(UUID userId, UUID id) {
+        broadcastJpaRepository.markRead(userId, id);
+    }
+
+    @Override
+    public void markAllRead(UUID userId, Duration personalDelta, Duration broadcastsDelta) {
+        readMarksJpaRepository.markAllRead(userId, personalDelta.toNanos() / 1e9, broadcastsDelta.toNanos() / 1e9);
     }
 }

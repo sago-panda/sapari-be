@@ -1,5 +1,6 @@
 package com.sapari.notification.domain.repository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
@@ -25,4 +26,17 @@ public interface InboxRepository {
 
     /** {@code broadcastIds} 중 하나씩 읽은 것. */
     Set<UUID> findReadBroadcastIds(UUID userId, Collection<UUID> broadcastIds);
+
+    /** 창 안({@code from} 이후) 안 읽은 개인 행 수, {@code cap} 까지. */
+    int countUnreadPersonal(UUID userId, Instant from, Instant readThrough, int cap);
+
+    /** 창 안 내가 볼 수 있는 안 읽은 브로드캐스트 수, {@code cap} 까지. */
+    int countUnreadBroadcasts(UUID userId, Instant from, Instant readThrough, int cap);
+
+    void markPersonalRead(UUID userId, UUID id);
+
+    void markBroadcastRead(UUID userId, UUID id);
+
+    /** 워터마크를 DB 시각 − δ 로. */
+    void markAllRead(UUID userId, Duration personalDelta, Duration broadcastsDelta);
 }

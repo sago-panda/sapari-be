@@ -22,6 +22,14 @@ public final class InboxFixtures {
         this.jdbc = jdbc;
     }
 
+    /**
+     * 마케팅 브로드캐스트는 동의한 사용자 전원이 보는 행이라 테스트끼리 섞인다(컨테이너를 JVM 안에서 공유한다).
+     * 마케팅을 쓰는 테스트 클래스는 테스트마다 먼저 비운다.
+     */
+    public void clearMarketingBroadcasts() {
+        jdbc.update("DELETE FROM notification_schema.notification_broadcasts WHERE audience_kind = 'ALL_MARKETING'");
+    }
+
     public void createPastPartitions() {
         YearMonth thisMonth = YearMonth.now(ZoneOffset.UTC);
         for (int i = 1; i <= 12; i++) {

@@ -6,6 +6,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -55,4 +56,42 @@ public interface NotificationBroadcastJpaRepository extends JpaRepository<Notifi
             WHERE user_id = :userId AND broadcast_id IN (:broadcastIds)
             """)
     List<UUID> findReadIds(@Param("userId") UUID userId, @Param("broadcastIds") Collection<UUID> broadcastIds);
+
+    /**
+     * 뱃지 — 창 안에서 내가 볼 수 있고(노출 조건은 findPage 와 같다) 안 읽은 브로드캐스트를 {@code cap} 까지만 센다.
+     * 라이브 쪽은 평범한 조인이다 — (room_id, user_id) 가 PK 라 행이 불어나지 않는다.
+     */
+    @Query(nativeQuery = true, value = """
+            SELECT count(*) FROM (
+                SELECT 1 FROM notification_schema.notification_broadcasts b
+                JOIN notification_schema.live_audiences a ON a.room_id = b.audience_ref AND a.user_id = :userId
+                WHERE b.audience_kind = 'LIVE_ROOM'
+                  AND b.created_at >= :from AND b.revoked_at IS NULL AND b.inserted_at > :readThrough
+                  AND a.subscribed_at <= b.audience_until
+                  AND (a.unsubscribed_at IS NULL OR a.unsubscribed_at > b.created_at)
+                  AND NOT EXISTS (SELECT 1 FROM notification_schema.broadcast_reads r
+                                  WHERE r.user_id = :userId AND r.broadcast_id = b.id)
+                UNION ALL
+                SELECT 1 FROM notification_schema.notification_broadcasts b
+                JOIN notification_schema.notification_settings s ON s.user_id = :userId
+                WHERE b.audience_kind = 'ALL_MARKETING'
+                  AND b.created_at >= :from AND b.revoked_at IS NULL AND b.inserted_at > :readThrough
+                  AND s.marketing_consented_at <= b.created_at
+                  AND NOT EXISTS (SELECT 1 FROM notification_schema.broadcast_reads r
+                                  WHERE r.user_id = :userId AND r.broadcast_id = b.id)
+                LIMIT :cap
+            ) t
+            """)
+    int countUnread(@Param("userId") UUID userId, @Param("from") Instant from,
+                    @Param("readThrough") Instant readThrough, @Param("cap") int cap);
+
+    /** 있는 브로드캐스트만 읽음 행을 남긴다 — 아무 id 로나 행을 쌓지 못하게. */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification_schema.broadcast_reads (user_id, broadcast_id)
+            SELECT :userId, :id
+            WHERE EXISTS (SELECT 1 FROM notification_schema.notification_broadcasts WHERE id = :id)
+            ON CONFLICT (user_id, broadcast_id) DO NOTHING
+            """)
+    int markRead(@Param("userId") UUID userId, @Param("id") UUID id);
 }

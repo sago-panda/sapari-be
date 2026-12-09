@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -25,4 +26,23 @@ public interface NotificationJpaRepository extends JpaRepository<NotificationEnt
     List<NotificationEntity> findPage(@Param("userId") UUID userId, @Param("upperCreatedAt") Instant upperCreatedAt,
                                       @Param("upperId") UUID upperId, @Param("lowerBound") Instant lowerBound,
                                       @Param("limit") int limit);
+
+    /** 뱃지 — 창 안의 안 읽은 행을 {@code cap} 까지만 센다. 하한은 앱이 계산한 값이라 파티션을 줄인다. */
+    @Query(nativeQuery = true, value = """
+            SELECT count(*) FROM (
+                SELECT 1 FROM notification_schema.notifications
+                WHERE user_id = :userId AND is_read = false
+                  AND created_at >= :from AND inserted_at > :readThrough
+                LIMIT :cap
+            ) t
+            """)
+    int countUnread(@Param("userId") UUID userId, @Param("from") Instant from,
+                    @Param("readThrough") Instant readThrough, @Param("cap") int cap);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE notification_schema.notifications SET is_read = true
+            WHERE id = :id AND user_id = :userId AND is_read = false
+            """)
+    int markRead(@Param("userId") UUID userId, @Param("id") UUID id);
 }

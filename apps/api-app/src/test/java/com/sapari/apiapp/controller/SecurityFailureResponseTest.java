@@ -143,6 +143,8 @@ class SecurityFailureResponseTest {
         // 매처 /api/v1/notifications/** 가 뒤 세그먼트 없는 목록 경로도 덮는다(컨트롤러 없이 재면 401, 대조 경로 404).
         mockMvc.perform(get("/api/v1/notifications")).andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/v1/notifications/settings")).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/notifications/unread-count")).andExpect(status().isUnauthorized());
+        mockMvc.perform(post("/api/v1/notifications/read-all")).andExpect(status().isUnauthorized());
     }
 
     @Test

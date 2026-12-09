@@ -17,6 +17,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 
 import com.sapari.common.page.CursorPage;
 import com.sapari.global.time.TimeProvider;
@@ -26,7 +27,8 @@ import com.sapari.notification.support.AbstractNotificationPersistenceTest;
 import com.sapari.notification.support.InboxFixtures;
 import com.sapari.notification.view.InboxItemView;
 
-@Import({InboxService.class, TimeProvider.class, InboxServiceTest.FixedClock.class})
+@Import({InboxService.class, InboxConfig.class, TimeProvider.class, InboxServiceTest.FixedClock.class})
+@TestPropertySource(properties = "sapari.notification.inbox.broadcasts-read-delta=30s")
 class InboxServiceTest extends AbstractNotificationPersistenceTest {
 
     /** DB 의 timestamptz 정밀도(마이크로초)로 자른 지금. 행 시각은 전부 이 값에서 뺀다. */
@@ -45,6 +47,7 @@ class InboxServiceTest extends AbstractNotificationPersistenceTest {
     void setUp() {
         fixtures = new InboxFixtures(jdbc);
         fixtures.createPastPartitions();
+        fixtures.clearMarketingBroadcasts();
         user = UUID.randomUUID();
     }
 

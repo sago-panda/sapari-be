@@ -3,7 +3,10 @@ package com.sapari.apiapp.controller.notification;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -14,6 +17,7 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -26,9 +30,11 @@ import com.sapari.common.web.exception.GlobalExceptionHandler;
 import com.sapari.common.web.security.CurrentUserIdArgumentResolver;
 import com.sapari.global.time.TimeProvider;
 import com.sapari.notification.command.InboxQuery;
+import com.sapari.notification.command.ReadNotificationCommand;
 import com.sapari.notification.port.InboxUseCase;
 import com.sapari.notification.view.InboxItemView;
 import com.sapari.notification.view.InboxSource;
+import com.sapari.notification.view.UnreadCountView;
 
 class NotificationInboxControllerTest {
 
@@ -85,5 +91,47 @@ class NotificationInboxControllerTest {
 
         mvc.perform(get("/api/v1/notifications").param("cursor", "%%%"))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void 안_읽은_수는_봉투에_담아_200() throws Exception {
+        given(useCase.unreadCount(USER_ID)).willReturn(new UnreadCountView(100));
+
+        mvc.perform(get("/api/v1/notifications/unread-count"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.count").value(100));
+    }
+
+    @Test
+    void 하나_읽음은_출처와_id_를_넘기고_204() throws Exception {
+        UUID id = UUID.randomUUID();
+
+        mvc.perform(post("/api/v1/notifications/read")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"source\": \"BROADCAST\", \"id\": \"" + id + "\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(useCase).read(new ReadNotificationCommand(USER_ID, InboxSource.BROADCAST, id));
+    }
+
+    @Test
+    void 출처나_id_가_없거나_모르는_출처면_400() throws Exception {
+        for (String body : new String[]{
+                "{\"id\": \"" + UUID.randomUUID() + "\"}",
+                "{\"source\": \"PERSONAL\"}",
+                "{\"source\": \"SOMETHING\", \"id\": \"" + UUID.randomUUID() + "\"}"}) {
+            mvc.perform(post("/api/v1/notifications/read").contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+
+        verifyNoInteractions(useCase);
+    }
+
+    @Test
+    void 전체_읽음은_204() throws Exception {
+        mvc.perform(post("/api/v1/notifications/read-all"))
+                .andExpect(status().isNoContent());
+
+        verify(useCase).readAll(USER_ID);
     }
 }

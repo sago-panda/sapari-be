@@ -16,6 +16,7 @@ import com.sapari.common.page.CursorPage;
 import com.sapari.common.page.PageSupport;
 import com.sapari.global.time.TimeProvider;
 import com.sapari.notification.command.InboxQuery;
+import com.sapari.notification.command.ReadNotificationCommand;
 import com.sapari.notification.domain.model.InboxEntry;
 import com.sapari.notification.domain.model.InboxPosition;
 import com.sapari.notification.domain.model.InboxWindow;
@@ -24,6 +25,7 @@ import com.sapari.notification.domain.repository.InboxRepository;
 import com.sapari.notification.port.InboxUseCase;
 import com.sapari.notification.view.InboxItemView;
 import com.sapari.notification.view.InboxSource;
+import com.sapari.notification.view.UnreadCountView;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +33,7 @@ public class InboxService implements InboxUseCase {
 
     private final InboxRepository inboxRepository;
     private final TimeProvider timeProvider;
+    private final InboxProperties inboxProperties;
 
     /**
      * 첫 페이지는 개인 행의 뱃지 창(3개월)을 하한으로 읽는다 — 하한이 없으면 파티션 전부를 훑는다. 하한 안이
@@ -98,5 +101,44 @@ public class InboxService implements InboxUseCase {
     private static InboxItemView toView(InboxEntry entry, boolean read) {
         return new InboxItemView(entry.source(), entry.id(), entry.type(), entry.title(), entry.message(),
                 entry.referenceId(), entry.referenceType(), entry.createdAt(), read);
+    }
+
+    /** 뱃지 상한 — 화면은 "99+". */
+    static final int BADGE_CAP = 100;
+
+    /**
+     * 목록의 행마다 읽음 표시(InboxEntry.isRead)와 같은 기준을 SQL 로 센다: 창 안 · 하나씩 안 읽음 · 워터마크 뒤에
+     * 들어옴. 워터마크가 없으면 에포크를 넘긴다 — null 과 비교하면 아무 행도 안 남는다.
+     */
+    @Override
+    @Transactional(readOnly = true)
+    public UnreadCountView unreadCount(UUID userId) {
+        Instant now = timeProvider.now();
+        ReadMarks marks = inboxRepository.findReadMarks(userId);
+        int personal = inboxRepository.countUnreadPersonal(userId, InboxWindow.personalFrom(now),
+                orEpoch(marks.personalReadThrough()), BADGE_CAP);
+        int broadcasts = inboxRepository.countUnreadBroadcasts(userId, InboxWindow.broadcastFrom(now),
+                orEpoch(marks.broadcastsReadThrough()), BADGE_CAP);
+        return new UnreadCountView(Math.min(personal + broadcasts, BADGE_CAP));
+    }
+
+    @Override
+    @Transactional
+    public void read(ReadNotificationCommand command) {
+        if (command.source() == InboxSource.PERSONAL) {
+            inboxRepository.markPersonalRead(command.userId(), command.id());
+        } else {
+            inboxRepository.markBroadcastRead(command.userId(), command.id());
+        }
+    }
+
+    @Override
+    @Transactional
+    public void readAll(UUID userId) {
+        inboxRepository.markAllRead(userId, inboxProperties.personalReadDelta(), inboxProperties.broadcastsReadDelta());
+    }
+
+    private static Instant orEpoch(Instant instant) {
+        return instant == null ? Instant.EPOCH : instant;
     }
 }
