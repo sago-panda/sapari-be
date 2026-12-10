@@ -53,6 +53,7 @@ class ReconcileExpiredReadyServiceTest {
 
     private static final Instant NOW = Instant.parse("2026-06-10T12:00:00Z");
     private static final Duration THRESHOLD = Duration.ofMinutes(60);
+    private static final Duration SCHEDULED_GRACE = Duration.ofMinutes(60);
 
     @Mock
     private LiveRoomRepository liveRoomRepository;
@@ -77,7 +78,7 @@ class ReconcileExpiredReadyServiceTest {
     void setup() {
         service = new ReconcileExpiredReadyService(
                 liveRoomRepository, liveMediaManager, expireOrphanLiveUseCase, goLiveByRtmpService,
-                new ExpiredReadyReconcilePolicy(THRESHOLD, 100, java.time.Duration.ofMinutes(40)), timeProvider, liveMetrics);
+                new ExpiredReadyReconcilePolicy(THRESHOLD, 100, SCHEDULED_GRACE, java.time.Duration.ofMinutes(40)), timeProvider, liveMetrics);
     }
 
     @Test
@@ -87,7 +88,7 @@ class ReconcileExpiredReadyServiceTest {
         // batch-size 만으로는 회차가 lock-at-most-for(기본 50분) 안에 있다는 보장이 없다.
         ReconcileExpiredReadyService budgeted = new ReconcileExpiredReadyService(
                 liveRoomRepository, liveMediaManager, expireOrphanLiveUseCase, goLiveByRtmpService,
-                new ExpiredReadyReconcilePolicy(THRESHOLD, 100, java.time.Duration.ofMinutes(1)),
+                new ExpiredReadyReconcilePolicy(THRESHOLD, 100, SCHEDULED_GRACE, java.time.Duration.ofMinutes(1)),
                 timeProvider, liveMetrics);
         UUID first = UUID.randomUUID();
         UUID second = UUID.randomUUID();
@@ -99,6 +100,83 @@ class ReconcileExpiredReadyServiceTest {
 
         then(expireOrphanLiveUseCase).should(times(1)).expire(any());
         org.assertj.core.api.Assertions.assertThat(liveMetrics.acted).contains("ROUND_BUDGET_EXHAUSTED=1");
+    }
+
+    @Test
+    @DisplayName("예약 시각이 유예를 지난 Scheduled 방은 후보를 고른 기준 그대로 예약 만료로 넘긴다")
+    void overdueScheduled_isExpiredWithTheSameCutoff() {
+        UUID roomId = UUID.randomUUID();
+        Instant cutoff = NOW.minus(SCHEDULED_GRACE);
+        givenOverdueScheduled(roomId, new LiveStatus.Scheduled(cutoff.minusSeconds(1)));
+        given(liveMediaManager.listRoomIngress(roomId)).willReturn(List.of());
+
+        service.reconcile();
+
+        then(expireOrphanLiveUseCase).should()
+                .expireUnstarted(new com.sapari.live.command.ExpireUnstartedLiveCommand(roomId, cutoff));
+        then(expireOrphanLiveUseCase).should(never()).expire(any());
+        org.assertj.core.api.Assertions.assertThat(liveMetrics.acted).contains("EXPIRED=1");
+    }
+
+    @Test
+    @DisplayName("Scheduled 방이라도 송출 중인 ingress 가 있으면 만료하지 않는다 — OBS 를 켜 둔 판매자일 수 있다")
+    void overdueScheduled_withPublishingIngress_isLeftAlone() {
+        UUID roomId = UUID.randomUUID();
+        givenOverdueScheduled(roomId, new LiveStatus.Scheduled(NOW.minus(Duration.ofHours(2))));
+        given(liveMediaManager.listRoomIngress(roomId)).willReturn(List.of(ing("ing-1", true)));
+
+        service.reconcile();
+
+        then(expireOrphanLiveUseCase).should(never()).expireUnstarted(any());
+        then(goLiveByRtmpService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("예약 후보가 조회 뒤 Ready 가 됐으면 손대지 않는다 — Ready 분기로 흘리면 막 시작한 방을 만료시킨다")
+    void scheduledCandidate_thatBecameReady_isLeftAlone() {
+        UUID roomId = UUID.randomUUID();
+        givenOverdueScheduled(roomId, new LiveStatus.Ready(NOW));
+        given(liveMediaManager.listRoomIngress(roomId)).willReturn(List.of());
+
+        service.reconcile();
+
+        then(expireOrphanLiveUseCase).shouldHaveNoInteractions();
+        then(goLiveByRtmpService).shouldHaveNoInteractions();
+    }
+
+    @Test
+    @DisplayName("Ready 후보가 batch 를 다 채워도 예약 방은 자기 상한으로 따로 찾아 만료한다 — 늘 스킵되는 Ready 방에 밀리지 않는다")
+    void readyFillsTheBatch_scheduledStillExpire() {
+        ReconcileExpiredReadyService small = new ReconcileExpiredReadyService(
+                liveRoomRepository, liveMediaManager, expireOrphanLiveUseCase, goLiveByRtmpService,
+                new ExpiredReadyReconcilePolicy(THRESHOLD, 1, SCHEDULED_GRACE, Duration.ofMinutes(40)),
+                timeProvider, liveMetrics);
+        UUID ready = UUID.randomUUID();
+        UUID scheduled = UUID.randomUUID();
+        Instant cutoff = NOW.minus(SCHEDULED_GRACE);
+        given(timeProvider.now()).willReturn(NOW);
+        given(liveRoomRepository.findExpiredReadyRoomIds(any(Instant.class), anyInt())).willReturn(List.of(ready));
+        given(liveRoomRepository.findOverdueScheduledRoomIds(cutoff, 1)).willReturn(List.of(scheduled));
+        given(liveMediaManager.listRoomIngress(any(UUID.class))).willReturn(List.of());
+        given(liveRoomRepository.findById(ready)).willReturn(java.util.Optional.of(
+                LiveRoom.builder().id(ready).status(new LiveStatus.Ready(NOW.minus(Duration.ofHours(1)))).build()));
+        given(liveRoomRepository.findById(scheduled)).willReturn(java.util.Optional.of(
+                LiveRoom.builder().id(scheduled).status(new LiveStatus.Scheduled(cutoff.minusSeconds(1))).build()));
+
+        small.reconcile();
+
+        then(expireOrphanLiveUseCase).should().expire(new ExpireOrphanLiveCommand(ready));
+        then(expireOrphanLiveUseCase).should()
+                .expireUnstarted(new com.sapari.live.command.ExpireUnstartedLiveCommand(scheduled, cutoff));
+    }
+
+    private void givenOverdueScheduled(UUID roomId, LiveStatus statusAtProcessing) {
+        given(timeProvider.now()).willReturn(NOW);
+        given(liveRoomRepository.findExpiredReadyRoomIds(any(Instant.class), anyInt())).willReturn(List.of());
+        given(liveRoomRepository.findOverdueScheduledRoomIds(NOW.minus(SCHEDULED_GRACE), 100))
+                .willReturn(List.of(roomId));
+        given(liveRoomRepository.findById(roomId)).willReturn(java.util.Optional.of(
+                LiveRoom.builder().id(roomId).status(statusAtProcessing).build()));
     }
 
     /** 후보만 있고 송출 중인 방은 없는 기본 상태. */

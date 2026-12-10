@@ -63,6 +63,7 @@ here is written once; the named class holds the reasoning.
   never log it raw; it is **not single-use** and its `exp` is capped at 300s, which chat sizes its TTLs on (`RoomTokenProperties`).
 - **Each request kind gets its own `LIVE-xxx` code; never `IllegalArgumentException`** — it reaches the global
   handler as 500 (`LiveErrorCode`).
-- ⚠️ **Recent-view retention is unresolved (follow-up)** — per-member viewing history is never deleted.
+- ⚠️ **Withdrawn members' recent views are never deleted (follow-up)** — rows past 90 days are (`PurgeRecentViewsService`);
+  live does not subscribe to user's `user:account:withdrawing` yet.
 
 Run `./gradlew :modules:live:live-core:test`.

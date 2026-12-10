@@ -648,6 +648,38 @@ class ReconcileOrphanMediaServiceTest {
         then(liveMediaManager).should(never()).deleteIngress(any(UUID.class), anyString());
     }
 
+    /**
+     * SPR-208 회귀. 오래된 방에서 키를 재발급하는 찰나 — createIngress 는 끝났고 조건부 UPDATE 는 아직이라
+     * 방은 옛 키를 가리키고 updated_at 도 오래됐다. 방의 updated_at 으로 유예를 재면 새 ingress 가 고아로
+     * 지워지고, 곧 커밋되는 방은 지워진 키를 가리켜 방송을 시작하면 Ready 에서 빠져나오지 못한다.
+     */
+    @Test
+    @DisplayName("ingress — 오래된 방이라도 막 만든 ingress 는 자기 나이로 유예한다 (재발급 직후 save 전)")
+    void ingress_freshOnStaleRoom_isKeptByItsOwnAge() {
+        givenLiveKit(List.of(
+                new IngressSummary("ing-OLD", roomId.toString(), false, OLD),
+                new IngressSummary("ing-NEW", roomId.toString(), false, RECENT)), List.of());
+        LiveRoom stale = room(new LiveStatus.Scheduled(NOW), new LiveStreamType.Rtmp("ing-OLD"), OLD);
+        given(liveRoomRepository.findAllByIds(Set.of(roomId))).willReturn(List.of(stale));
+
+        service.reconcile();
+
+        then(liveMediaManager).should(never()).deleteIngress(any(UUID.class), anyString());
+    }
+
+    @Test
+    @DisplayName("ingress — 생성 시각이 유예를 지난 고아는 방이 최근에 바뀌었어도 지운다")
+    void ingress_oldOrphanOnRecentRoom_isDeleted() {
+        givenLiveKit(List.of(new IngressSummary("ing-LOSER", roomId.toString(), false, OLD)), List.of());
+        LiveRoom recent = room(new LiveStatus.Scheduled(NOW), new LiveStreamType.Rtmp("ing-WINNER"), RECENT);
+        given(liveRoomRepository.findAllByIds(Set.of(roomId))).willReturn(List.of(recent));
+        given(liveRoomRepository.findById(roomId)).willReturn(java.util.Optional.of(recent));
+
+        service.reconcile();
+
+        then(liveMediaManager).should(times(1)).deleteIngress(roomId, "ing-LOSER");
+    }
+
     @Test
     @DisplayName("ingress — 키 없는 RTMP 방의 ingress 는 고아다(NPE 없이): 배정에 진 발급의 잔재")
     void ingress_onKeylessRtmpRoom_isDeleted() {

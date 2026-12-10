@@ -26,6 +26,7 @@ State lives in the record; transitions return a new `LiveRoom`; a guard gates ev
 | `Scheduled` | `arm()` (RTMP) | `Ready` | `Scheduled` only |
 | `Ready` | `goLiveFromReady()` | `Live` | `canGoLiveByRtmp()` |
 | `Ready` | `expire()` (batch) | `Ended` | `canExpire()` |
+| `Scheduled` | `expireUnstarted()` (batch, `scheduledAt` + `expire-ready.scheduled-grace` passed) | `Ended` | `Scheduled` and `scheduledAt` ≤ cutoff, re-checked under the row lock |
 | `Live` | `enter` (read) | — | `canEnterLive()` |
 | `Live`/`Suspended` | `endLive()` | `Ended` | `canEndLive()` |
 | `Scheduled` | `cancel()` (seller) | `Cancelled` | `canCancel()` — else LIVE-013 |
@@ -33,7 +34,7 @@ State lives in the record; transitions return a new `LiveRoom`; a guard gates ev
 | `Scheduled` | `update()` (seller) | `Scheduled` | `canUpdate()` — else LIVE-014 |
 | `Ready` | `cancelForRevokedPermission()` (OBS connect, seller blocked) | `Cancelled` | `canGoLiveByRtmp()` |
 
-- `expire()` and `cancel()` publish no `RoomEnded` — the room was never `Live`, so chat has no session.
+- `expire()`, `expireUnstarted()` and `cancel()` publish no `RoomEnded` — the room was never `Live`, so chat has no session.
   `cancelByAdmin()` does — the room was on air (`AdminEndLiveService`). Admin end lands in `Cancelled`, not
   `Ended`, so no API serves it as a replay (SPR-211, following the API spec's state flow). The recording itself
   stays in S3 as evidence and is not yet restricted at the media level → `infra/AGENTS.md` (SPR-214).

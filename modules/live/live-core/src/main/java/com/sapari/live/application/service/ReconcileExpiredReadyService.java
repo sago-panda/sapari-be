@@ -5,7 +5,10 @@ import lombok.extern.slf4j.Slf4j;
 
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
@@ -19,6 +22,7 @@ import com.sapari.live.application.port.PromotionTrigger;
 import com.sapari.live.application.port.ReconcileAction;
 import com.sapari.live.application.port.ReconcileJob;
 import com.sapari.live.command.ExpireOrphanLiveCommand;
+import com.sapari.live.command.ExpireUnstartedLiveCommand;
 import com.sapari.live.domain.exception.InvalidLiveStateException;
 import com.sapari.live.domain.exception.LiveMediaException;
 import com.sapari.live.domain.exception.LiveNotFoundException;
@@ -45,6 +49,11 @@ import com.sapari.live.port.ReconcileExpiredReadyUseCase;
  *
  * <p>판정은 <b>세 갈래</b>다. 방이 인정하는 ingress 가 송출 중이면 승격, 송출이 아예 없으면 만료,
  * <b>송출은 있는데 이 방 것이 아니면 아무것도 하지 않는다</b>(경합 패자 잔존 — 승격도 만료도 둘 다 틀리다).
+ *
+ * <p>예약 시각이 {@code scheduledGrace} 넘게 지나도록 시작하지 않은 <b>Scheduled</b> 방도 같은 회차에 만료한다
+ * (SPR-208). batch 상한은 Ready·Scheduled 각각 따로라 회차당 후보는 최대 batch-size 의 두 배다. Ready 를 먼저
+ * 처리한다 — 송출을 기다리며 미디어를 쥔 쪽이 더 급하다. Scheduled 방은 승격이 없다(시작 버튼을 누르지 않았다). 송출 중인 ingress 가 하나라도 있으면 OBS 를 켜 둔 채 시작을
+ * 미룬 판매자일 수 있어 만료하지 않는다.
  */
 @Slf4j
 @Service
@@ -83,7 +92,15 @@ public class ReconcileExpiredReadyService implements ReconcileExpiredReadyUseCas
     private void doReconcile() {
         Instant startedAt = timeProvider.now();
         Instant threshold = startedAt.minus(policy.threshold());
-        List<UUID> roomIds = liveRoomRepository.findExpiredReadyRoomIds(threshold, policy.batchSize());
+        Instant scheduledBefore = startedAt.minus(policy.scheduledGrace());
+        List<UUID> roomIds = new ArrayList<>(liveRoomRepository.findExpiredReadyRoomIds(threshold, policy.batchSize()));
+        // 예약 후보로 뽑힌 방은 예약 만료로만 다룬다. 조회 뒤 판매자가 시작을 눌러 Ready 가 됐으면 Ready 임계를
+        // 지나지 않은 방이라, 아래 Ready 분기에 흘려보내면 막 시작한 방을 만료시킨다.
+        // 상한은 Ready 와 따로 둔다 — 남는 자리만 주면 매 회차 스킵되는 Ready 방(updated_at 이 안 바뀌어 늘 선두)이
+        // batch 를 채우는 순간 예약 만료가 소리 없이 멈춘다. LinkedHashSet 은 scheduled_at ASC 순서를 지킨다.
+        Set<UUID> scheduledCandidates = new LinkedHashSet<>(
+                liveRoomRepository.findOverdueScheduledRoomIds(scheduledBefore, policy.batchSize()));
+        roomIds.addAll(scheduledCandidates);
         if (roomIds.isEmpty()) {
             // 후보 0건도 완료 회차다 — 무기록으로 두면 스케줄러가 죽은 것과 구분되지 않는다.
             liveMetrics.reconcileRoundCompleted(ReconcileJob.EXPIRE_READY, elapsed(startedAt));
@@ -139,6 +156,22 @@ public class ReconcileExpiredReadyService implements ReconcileExpiredReadyUseCas
                         .filter(IngressSummary::publishing)
                         .map(IngressSummary::ingressId)
                         .toList();
+
+                if (scheduledCandidates.contains(roomId)) {
+                    if (!(room.status() instanceof LiveStatus.Scheduled)) {
+                        skipped++;
+                        log.info("예약 방 만료 스킵 — 조회 뒤 상태가 바뀐 방. roomId={}, 상태={}",
+                                roomId, room.status().getClass().getSimpleName());
+                    } else if (publishing.isEmpty()) {
+                        expireOrphanLiveUseCase.expireUnstarted(new ExpireUnstartedLiveCommand(roomId, scheduledBefore));
+                        expired++;
+                    } else {
+                        skipped++;
+                        log.warn("예약 방 만료 스킵 — 시작 전인데 ingress 가 송출 중. roomId={}, 송출중={}",
+                                roomId, publishing);
+                    }
+                    continue;
+                }
                 String ownIngressId = publishing.stream().filter(room::hasIngress).findFirst().orElse(null);
 
                 if (ownIngressId != null) {

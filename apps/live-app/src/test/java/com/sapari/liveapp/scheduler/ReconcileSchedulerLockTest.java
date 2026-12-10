@@ -617,6 +617,11 @@ class ReconcileSchedulerLockTest {
         }
 
         @Override
+        public List<UUID> findOverdueScheduledRoomIds(Instant scheduledBefore, int limit) {
+            throw new UnsupportedOperationException();
+        }
+
+        @Override
         public boolean assignRtmpIngressIfAbsent(UUID roomId, UUID sellerId, String ingressId, String rtmpUrl, Instant now) {
             throw new UnsupportedOperationException();
         }

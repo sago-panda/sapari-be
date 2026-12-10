@@ -10,6 +10,7 @@ import com.sapari.global.time.TimeProvider;
 import com.sapari.live.application.port.LiveMediaManager;
 import com.sapari.live.application.port.LiveMetrics;
 import com.sapari.live.command.ExpireOrphanLiveCommand;
+import com.sapari.live.command.ExpireUnstartedLiveCommand;
 import com.sapari.live.domain.exception.LiveNotFoundException;
 import com.sapari.live.domain.model.LiveRoom;
 import com.sapari.live.domain.repository.LiveRoomRepository;
@@ -44,5 +45,19 @@ public class ExpireOrphanLiveService implements ExpireOrphanLiveUseCase {
         liveMetrics.roomTransitioned(room.status(), expiredRoom.status());
         PostCommitMediaCleanup.register(liveMediaManager, room);
         log.info("고아 라이브 정리. roomId: {}", expiredRoom.id());
+    }
+
+    @Override
+    @Transactional
+    public void expireUnstarted(ExpireUnstartedLiveCommand command){
+        LiveRoom room = liveRoomRepository.findByIdForUpdate(command.roomId())
+                .orElseThrow(() -> new LiveNotFoundException(command.roomId().toString()));
+        LiveRoom expiredRoom = room.expireUnstarted(timeProvider.now(), command.scheduledBefore());
+
+        liveRoomRepository.save(expiredRoom);
+        liveMetrics.roomTransitioned(room.status(), expiredRoom.status());
+        // 키를 발급받은 RTMP 방이면 ingress 가 있다 — Ready 만료와 같은 정리를 탄다.
+        PostCommitMediaCleanup.register(liveMediaManager, room);
+        log.info("시작하지 않은 예약 방 만료. roomId: {}", expiredRoom.id());
     }
 }

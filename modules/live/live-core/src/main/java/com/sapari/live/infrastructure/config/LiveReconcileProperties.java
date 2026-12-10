@@ -29,7 +29,7 @@ public record LiveReconcileProperties(
             endStaleLive = new EndStaleLive(null, null, null);
         }
         if(expireReady == null){
-            expireReady = new ExpireReady(null, null, null);
+            expireReady = new ExpireReady(null, null, null, null);
         }
     }
 
@@ -143,13 +143,17 @@ public record LiveReconcileProperties(
      *                  20건이 수십 초로 끝난다. 최악은 LiveKit 이 모든 호출에서 멎어야 나오는 값이고,
      *                  그 상황이면 batch-size 를 뭘로 잡든 이미 고장이다. 20 은 한 회차의 처리량을
      *                  정하는 값이지 최악을 주기 안에 넣는 값이 아니다 — 그건 {@link #roundBudget()} 이 한다.
+     * @param scheduledGrace 예약 시각이 이만큼 지나도록 시작하지 않은 Scheduled 방도 만료한다(SPR-208).
+     *                       batch-size 는 Ready 후보가 먼저 채우고 남는 만큼만 쓴다.
      */
     public record ExpireReady(
         Duration threshold,
         Integer batchSize,
+        Duration scheduledGrace,
         Duration lockAtMostFor
     ){
         private static final Duration DEFAULT_THRESHOLD = Duration.ofMinutes(60);
+        private static final Duration DEFAULT_SCHEDULED_GRACE = Duration.ofMinutes(60);
         private static final int DEFAULT_BATCH_SIZE = 20;
         /** 리스 기본값. 단일 출처 — {@link EndStaleLive#DEFAULT_LOCK_AT_MOST_FOR} 와 같은 이유. */
         public static final String DEFAULT_LOCK_AT_MOST_FOR = "PT50M";
@@ -177,6 +181,13 @@ public record LiveReconcileProperties(
             if (batchSize <= 0) {
                 throw new IllegalArgumentException(
                         "live.reconcile.expire-ready.batch-size 는 양수여야 합니다: " + batchSize);
+            }
+            if (scheduledGrace == null) {
+                scheduledGrace = DEFAULT_SCHEDULED_GRACE;
+            }
+            if (scheduledGrace.isZero() || scheduledGrace.isNegative()) {
+                throw new IllegalArgumentException(
+                        "live.reconcile.expire-ready.scheduled-grace 는 양수여야 합니다: " + scheduledGrace);
             }
             if (lockAtMostFor == null) {
                 lockAtMostFor = Duration.parse(DEFAULT_LOCK_AT_MOST_FOR);

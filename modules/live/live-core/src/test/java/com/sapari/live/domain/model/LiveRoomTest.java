@@ -207,6 +207,41 @@ class LiveRoomTest {
     }
 
     @Test
+    @DisplayName("expireUnstarted — 예약 시각이 기준 이하인 Scheduled 방은 방송 시각 없이 Ended 가 된다")
+    void expireUnstarted_endsOverdueScheduled() {
+        Instant now = Instant.parse("2026-06-10T11:30:00Z");
+
+        LiveRoom expired = scheduledRoom().expireUnstarted(now, Instant.parse("2026-06-10T10:00:00Z"));
+
+        LiveStatus.Ended ended = (LiveStatus.Ended) expired.status();
+        assertThat(ended.startedAt()).isNull();
+        assertThat(ended.endedAt()).isEqualTo(now);
+        assertThat(ended.hlsArchiveUrl()).isNull();
+        assertThat(expired.updatedAt()).isEqualTo(now);
+    }
+
+    @Test
+    @DisplayName("expireUnstarted — 그 사이 예약을 미래로 옮긴 방은 거부한다 (잠금 아래 재판정)")
+    void expireUnstarted_rejectsRescheduled() {
+        assertThatThrownBy(() -> scheduledRoom().expireUnstarted(
+                Instant.parse("2026-06-10T11:30:00Z"), Instant.parse("2026-06-10T09:59:59Z")))
+                .isInstanceOf(InvalidLiveStateException.class)
+                .extracting(e -> ((LiveDomainException) e).getErrorCode())
+                .isEqualTo(LiveErrorCode.LIVE_END_NOT_ALLOWED);
+    }
+
+    @Test
+    @DisplayName("expireUnstarted — Scheduled 가 아니면(그 사이 시작한 방) 거부한다")
+    void expireUnstarted_rejectsStarted() {
+        Instant cutoff = Instant.parse("2026-06-10T12:00:00Z");
+
+        assertThatThrownBy(() -> readyRtmpRoom().expireUnstarted(cutoff, cutoff))
+                .isInstanceOf(InvalidLiveStateException.class);
+        assertThatThrownBy(() -> liveRoom().expireUnstarted(cutoff, cutoff))
+                .isInstanceOf(InvalidLiveStateException.class);
+    }
+
+    @Test
     @DisplayName("expire — Live 는 InvalidLiveStateException (조회~처리 사이 go-live 된 방을 끊지 않는다)")
     void expire_rejectsLive() {
         assertThatThrownBy(() -> liveRoom().expire(Instant.parse("2026-06-10T11:00:00Z")))

@@ -237,7 +237,7 @@ public class ReconcileOrphanMediaService implements ReconcileOrphanMediaUseCase 
                 //    한 방이 회차 예산을 끝없이 넘기는 일을 줄일 수 있다(리스 내 완료의 절대 보장은 없다).
                 int deletedHere = 0;
                 for (IngressSummary ingress : resources.ingresses()) {
-                    if (!ingressGraceElapsed(current, threshold)
+                    if (!ingressGraceElapsed(current, ingress, threshold)
                             || !isOrphanIngress(current, ingress.ingressId())) {
                         continue;
                     }
@@ -424,9 +424,9 @@ public class ReconcileOrphanMediaService implements ReconcileOrphanMediaUseCase 
             return false;
         }
         boolean terminal = snapshot.status().isTerminal();
-        boolean orphanIngress = ingressGraceElapsed(snapshot, threshold)
-                && resources.ingresses().stream()
-                .anyMatch(ingress -> isOrphanIngress(snapshot, ingress.ingressId()));
+        boolean orphanIngress = resources.ingresses().stream()
+                .anyMatch(ingress -> ingressGraceElapsed(snapshot, ingress, threshold)
+                        && isOrphanIngress(snapshot, ingress.ingressId()));
         boolean orphanEgress = !(snapshot.status() instanceof LiveStatus.Live)
                 && resources.egresses().stream().anyMatch(egress -> isOrphanEgress(egress, threshold));
         return orphanIngress || orphanEgress || (resources.hasSfuRoom() && terminal);
@@ -434,16 +434,22 @@ public class ReconcileOrphanMediaService implements ReconcileOrphanMediaUseCase 
 
     /**
      * ingress 삭제에만 거는 유예. 방금 {@code createIngress} 를 마치고 {@code save} 가 아직인 정상
-     * 요청이 고아와 똑같이 보이므로, 방의 {@code updated_at} 이 유예를 지났을 때만 손댄다.
+     * 요청이 고아와 똑같이 보이므로, <b>그 ingress 의 생성 시각</b>이 유예를 지났을 때만 손댄다.
+     * 방의 {@code updated_at} 으로 재면 안 된다 — 오래된 방에서 키를 발급·재발급하는 찰나에는 방이 아직
+     * 갱신 전이라, 막 만든 ingress 가 유예 밖으로 보여 지워지고 방은 지워진 키를 가리킨 채 남는다(SPR-208).
+     * 생성 시각을 모르는 ingress(이 규칙 전에 만든 것)만 예전처럼 방의 {@code updated_at} 으로 잰다.
      * 종단 방(Ended·Cancelled)에는 유예가 없다 — 그 상태에 정당한 ingress 는 존재하지 않는다. 게다가 종료·취소
      * 트랜잭션이 {@code updated_at} 을 갱신하므로, 유예를 걸면 커밋과 정리 사이에 죽은 직후(생존 ingress 로 판매자가
      * 계속 송출할 수 있는 바로 그때) 이 잡이 유예 내내 눈을 감는다.
      *
      * <p>egress 에는 이 게이트를 쓰지 않는다({@link #isOrphanEgress} 참고).
      */
-    private boolean ingressGraceElapsed(LiveRoom room, Instant threshold) {
+    private boolean ingressGraceElapsed(LiveRoom room, IngressSummary ingress, Instant threshold) {
         if (room.status().isTerminal()) {
             return true;
+        }
+        if (ingress.createdAt() != null) {
+            return !ingress.createdAt().isAfter(threshold);
         }
         return room.updatedAt() != null && !room.updatedAt().isAfter(threshold);
     }

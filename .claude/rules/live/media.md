@@ -49,9 +49,9 @@ so both sides must reach the same outcome — if they diverge, the room's fate d
 - `createIngress` runs outside any transaction, so `PrepareIngressService`'s and `ReissueIngressService`'s guards
   are snapshot reads and assignment and reissue are conditional UPDATEs (`RtmpIngressAssigner`). **The one place
   where a WHERE clause is the domain guard** — add a `LiveStatus` variant and the compiler won't remind you. Don't spread it.
-- Accepted: reissue shares Prepare's orphan-grace race — the grace keys on the room's `updated_at`, so the orphan job can
-  delete a key created moments before its CAS. Reissuing recovers only while `Scheduled`; once started, the room sits in
-  `Ready` for good (the expire batch skips it as misconfigured; root fix is a follow-up). Reissue confirms the old key
+- The orphan job's grace keys on the ingress's own creation time, encoded in its name (`LiveKitMediaManager`,
+  `ReconcileOrphanMediaService`), so a key created moments before Prepare's or reissue's CAS is not deleted (SPR-208).
+  Ingresses named before that fall back to the room's `updated_at` and keep the old race. Reissue confirms the old key
   is gone rather than leaving it to that job (`ReissueIngressService`).
 - Accepted: no backfill (SPR-171) — a room scheduled before the change stays WebRTC and cannot switch to OBS, and a
   room created with the wrong type cannot switch back; the only way out is cancel and recreate (`PrepareIngressService`,

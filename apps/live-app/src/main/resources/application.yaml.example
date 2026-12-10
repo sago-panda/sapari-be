@@ -213,6 +213,10 @@ live:
     expire-ready:
       enabled: ${LIVE_RECONCILE_EXPIRE_READY_ENABLED:true}
       threshold: ${LIVE_RECONCILE_READY_THRESHOLD:60m}
+      # 예약 시각이 이만큼 지나도록 시작하지 않은 Scheduled 방도 Ended 로 만료한다(SPR-208).
+      # batch-size 상한은 Ready 와 따로 적용된다(회차당 후보 최대 2배). 이것만 끄는 스위치는 없다 —
+      # 멈추려면 아주 큰 값(예: 3650d)을 넣는다. 단위를 꼭 붙인다(숫자만 쓰면 ms 로 읽힌다).
+      scheduled-grace: ${LIVE_RECONCILE_SCHEDULED_GRACE:60m}
       cron: ${LIVE_RECONCILE_EXPIRE_READY_CRON:0 0/10 * * * *}
       # 락 유지 시간 = 락 보유 인스턴스가 죽었을 때의 인계 지연.
       # 이 잡도 end-stale-live 와 같은 이유로 후보당 왕복 수가 고정이 아니다(만료가 타는
@@ -355,6 +359,10 @@ live:
   recent-view:
     threads: ${LIVE_RECENT_VIEW_THREADS:2}
     queue-capacity: ${LIVE_RECENT_VIEW_QUEUE_CAPACITY:1000}
+    # 90일(목록 노출 기간) 지난 기록을 하루 한 번 지운다(SPR-208). 락 없이 인스턴스마다 돈다 — 결과가 같다.
+    purge:
+      enabled: ${LIVE_RECENT_VIEW_PURGE_ENABLED:true}
+      cron: ${LIVE_RECENT_VIEW_PURGE_CRON:0 30 4 * * *}
 
   # -------------------------------------------------------------------------
   # 공개 채팅 이력·공지 조회 상한 (SPR-179 · SPR-203)

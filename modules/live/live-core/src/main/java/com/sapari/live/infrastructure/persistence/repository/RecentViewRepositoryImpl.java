@@ -26,6 +26,11 @@ public class RecentViewRepositoryImpl implements RecentViewRepository {
     }
 
     @Override
+    public int deleteViewedBefore(Instant before, int limit) {
+        return jpa.deleteViewedBefore(before, limit);
+    }
+
+    @Override
     public List<RecentView> findRecent(UUID userId, Instant since, Instant afterViewedAt, UUID afterRoomId, int limit) {
         List<LiveRecentViewEntity> rows = (afterViewedAt == null || afterRoomId == null)
                 ? jpa.findRecent(userId, since, Limit.of(limit))

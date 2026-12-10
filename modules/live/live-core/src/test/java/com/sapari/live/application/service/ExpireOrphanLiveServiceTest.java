@@ -104,6 +104,31 @@ class ExpireOrphanLiveServiceTest {
     }
 
     @Test
+    @DisplayName("예약 방 만료: 잠금 조회 후 Ended 로 저장하고, 발급된 ingress 까지 커밋 뒤에 정리한다")
+    void expireUnstarted_endsAndCleansUp() {
+        LiveRoom scheduled = fixtureMonkey.giveMeBuilder(LiveRoom.class)
+                .set("id", roomId)
+                .set("status", new LiveStatus.Scheduled(Instant.parse("2026-06-10T09:00:00Z")))
+                .set("streamInfo", StreamInfo.ofSfuRoomId("sfu-1"))
+                .set("streamType", new LiveStreamType.Rtmp("ing-1"))
+                .sample();
+        given(liveRoomRepository.findByIdForUpdate(roomId)).willReturn(Optional.of(scheduled));
+        given(timeProvider.now()).willReturn(now);
+
+        expireOrphanLiveService.expireUnstarted(
+                new com.sapari.live.command.ExpireUnstartedLiveCommand(roomId, Instant.parse("2026-06-10T10:00:00Z")));
+
+        ArgumentCaptor<LiveRoom> captor = ArgumentCaptor.forClass(LiveRoom.class);
+        then(liveRoomRepository).should(times(1)).save(captor.capture());
+        assertThat(captor.getValue().status()).isInstanceOf(LiveStatus.Ended.class);
+        then(liveMediaManager).shouldHaveNoInteractions(); // 커밋 전에는 미디어를 건드리지 않는다
+
+        triggerAfterCommit();
+        then(liveMediaManager).should().deleteIngress(roomId);
+        then(liveMediaManager).should().closeRoom("sfu-1");
+    }
+
+    @Test
     @DisplayName("RTMP 방 만료: egress 중단 → ingress 삭제 → 방 삭제 순으로 정리하고 Ended 로 저장한다")
     void expire_rtmp_cleansUpInOrder() {
         given(liveRoomRepository.findByIdForUpdate(roomId))

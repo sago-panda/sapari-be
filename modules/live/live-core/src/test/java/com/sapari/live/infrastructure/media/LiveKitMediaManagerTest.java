@@ -34,7 +34,9 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 
 import java.io.IOException;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 
@@ -51,6 +53,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
 
 import com.navercorp.fixturemonkey.FixtureMonkey;
+import com.sapari.global.time.TimeProvider;
 import com.navercorp.fixturemonkey.api.introspector.ConstructorPropertiesArbitraryIntrospector;
 import com.sapari.live.application.port.EgressSummary;
 import com.sapari.live.application.port.HlsEgressResult;
@@ -78,6 +81,7 @@ public class LiveKitMediaManagerTest {
 
     private LiveKitProperties liveKitProperties;
     private LiveKitMediaManager liveKitMediaManager;
+    private static final Instant NOW = Instant.parse("2026-12-07T09:00:00Z");
     private UUID roomId;
     private String egressId;
 
@@ -100,7 +104,8 @@ public class LiveKitMediaManagerTest {
                 .set("hls", hls)
                 .sample();
         liveKitMediaManager = new LiveKitMediaManager(
-                roomServiceClient, liveKitProperties, egressServiceClient, ingressServiceClient, masterPlaylistPublisher);
+                roomServiceClient, liveKitProperties, egressServiceClient, ingressServiceClient, masterPlaylistPublisher,
+                new TimeProvider(Clock.fixed(NOW, ZoneOffset.UTC)));
         egressId = "egress-" + UUID.randomUUID();
         roomId = UUID.randomUUID();
     }
@@ -522,9 +527,9 @@ public class LiveKitMediaManagerTest {
         assertThat(result.ingressId()).isEqualTo("ingress-1");
         assertThat(result.rtmpUrl()).isEqualTo("rtmp://livekit.example/live");
         assertThat(result.streamKey()).isEqualTo("super-secret-key");
-        // 호출 계약: name=라벨("rtmp-"+roomId), roomName=roomId, identity·name=sellerId, RTMP 입력
+        // 호출 계약: name=라벨+생성 시각("rtmp-"+roomId+"-"+epochMs), roomName=roomId, identity·name=sellerId, RTMP 입력
         then(ingressServiceClient).should().createIngress(
-                eq("rtmp-" + roomId), eq(roomId.toString()),
+                eq("rtmp-" + roomId + "-" + NOW.toEpochMilli()), eq(roomId.toString()),
                 eq(sellerId.toString()), eq(sellerId.toString()),
                 eq(IngressInput.RTMP_INPUT));
     }
@@ -786,6 +791,25 @@ public class LiveKitMediaManagerTest {
                 .containsExactly("ing-1:true", "ing-2:false");
         // streamKey 는 자격증명 — 요약에 실리면 로그·덤프로 샌다
         assertThat(summaries.toString()).doesNotContain("secret").doesNotContain("rtmp://x");
+    }
+
+    @Test
+    @DisplayName("listAllIngress: 이름에 실린 생성 시각을 읽고, 그 형식이 아니면(이전 ingress) 모른다(null)")
+    void listAllIngress_readsCreatedAtFromName() throws IOException {
+        IngressInfo named = IngressInfo.newBuilder()
+                .setIngressId("ing-1").setRoomName(roomId.toString())
+                .setName("rtmp-" + roomId + "-" + NOW.toEpochMilli()).build();
+        IngressInfo legacy = IngressInfo.newBuilder()
+                .setIngressId("ing-2").setRoomName(roomId.toString()).setName("rtmp-" + roomId).build();
+        IngressInfo otherRoom = IngressInfo.newBuilder()
+                .setIngressId("ing-3").setRoomName(roomId.toString())
+                .setName("rtmp-" + UUID.randomUUID() + "-" + NOW.toEpochMilli()).build();
+        Call<List<IngressInfo>> call = mock(Call.class);
+        given(ingressServiceClient.listIngress()).willReturn(call);
+        given(call.execute()).willReturn(Response.success(List.of(named, legacy, otherRoom)));
+
+        assertThat(liveKitMediaManager.listAllIngress()).extracting(IngressSummary::createdAt)
+                .containsExactly(NOW, null, null);
     }
 
     @Test
