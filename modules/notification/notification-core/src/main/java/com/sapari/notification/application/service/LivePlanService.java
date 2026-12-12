@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
+import com.sapari.notification.command.RescheduleLiveCommand;
 import com.sapari.notification.command.StartLiveCommand;
 import com.sapari.notification.domain.model.FanoutLane;
 import com.sapari.notification.domain.model.LivePlanIds;
@@ -107,5 +108,19 @@ public class LivePlanService implements LivePlanUseCase {
         }
         planRepository.insertLiveBroadcastIfAbsent(command.eventId(), "LIVE_STARTING", command.roomId(),
                 command.title(), command.message(), command.startedAt(), deadline);
+    }
+
+    /**
+     * 결정론 id 는 중복을 막을 뿐 갱신을 막지 않는다 — 새 예약 시각은 새 id 라 옛 계획이 그대로 남는다. 옛 SOON
+     * 브로드캐스트는 계획이 이미 끝났어도 무효로 둔다(알림함에서 옛 "곧 시작" 이 사라진다). 기기 쪽은 같은 교체
+     * 식별자(live:{roomId})의 다음 알림이 덮는다.
+     */
+    @Override
+    @Transactional
+    public void reschedule(RescheduleLiveCommand command) {
+        UUID soonId = LivePlanIds.soon(command.roomId(), command.previousScheduledAt());
+        planRepository.cancelUnfinished(soonId);
+        planRepository.cancelUnfinished(LivePlanIds.start(command.roomId(), command.previousScheduledAt()));
+        planRepository.revokeBroadcast(soonId, command.previousScheduledAt().minus(SOON_LEAD), command.rescheduledAt());
     }
 }

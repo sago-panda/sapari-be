@@ -24,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
 
 import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
+import com.sapari.notification.command.RescheduleLiveCommand;
 import com.sapari.notification.command.StartLiveCommand;
 import com.sapari.notification.domain.model.LivePlanIds;
 import com.sapari.notification.port.LivePlanUseCase;
@@ -334,6 +335,38 @@ class LivePlanServiceTest extends AbstractNotificationPersistenceTest {
         FanoutFixtures.Plan plan = fixtures.plan(planId);
         assertThat(plan.status()).isEqualTo("ACTIVE");
         assertThat(plan.nextBatchNo()).isEqualTo(1);
+    }
+
+    /**
+     * 계획 id 에 예약 시각이 들어 있어 재예약하면 옛 계획 둘과 옛 SOON 브로드캐스트가 남는다. 옛 계획을 취소하고
+     * 옛 SOON 을 무효로 둔다. 이미 끝난 계획은 그대로 둔다.
+     */
+    @Test
+    void 재예약하면_옛_예약의_계획을_취소하고_곧_시작_알림을_무효로_둔다() {
+        plans.createSoon(soon());
+        plans.prepareStart(new PrepareLiveStartCommand(room, scheduledAt, PAYLOAD));
+        Instant rescheduledAt = Instant.now().truncatedTo(ChronoUnit.MILLIS);
+
+        plans.reschedule(new RescheduleLiveCommand(room, scheduledAt, rescheduledAt));
+
+        assertThat(fixtures.plan(LivePlanIds.soon(room, scheduledAt)).status()).isEqualTo("CANCELLED");
+        assertThat(fixtures.plan(LivePlanIds.start(room, scheduledAt)).status()).isEqualTo("CANCELLED");
+        assertThat(fixtures.broadcasts(LivePlanIds.soon(room, scheduledAt)))
+                .singleElement().extracting(FanoutFixtures.Broadcast::revokedAt).isEqualTo(rescheduledAt);
+    }
+
+    @Test
+    void 재예약은_끝난_계획과_다른_예약의_계획을_건드리지_않는다() {
+        plans.createSoon(soon());
+        jdbc.update("UPDATE notification_schema.fanout_plans SET status = 'DONE' WHERE plan_id = ?",
+                LivePlanIds.soon(room, scheduledAt));
+        Instant other = scheduledAt.plus(1, ChronoUnit.DAYS);
+        plans.prepareStart(new PrepareLiveStartCommand(room, other, PAYLOAD));
+
+        plans.reschedule(new RescheduleLiveCommand(room, scheduledAt, Instant.now()));
+
+        assertThat(fixtures.plan(LivePlanIds.soon(room, scheduledAt)).status()).isEqualTo("DONE");
+        assertThat(fixtures.plan(LivePlanIds.start(room, other)).status()).isEqualTo("PREPARED");
     }
 
     private StartLiveCommand start(Instant startedAt) {

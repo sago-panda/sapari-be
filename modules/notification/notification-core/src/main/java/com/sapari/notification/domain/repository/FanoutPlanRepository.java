@@ -14,6 +14,12 @@ public interface FanoutPlanRepository {
     /** PREPARED 계획을 ACTIVE 로 바꾸고 마감을 고친다. 커밋 안 된 행은 보지 못하고 기다리지도 않는다(0행). */
     boolean activatePrepared(UUID planId, Instant deadline);
 
+    /** PREPARED·ACTIVE 인 계획만 CANCELLED 로 바꾼다. */
+    void cancelUnfinished(UUID planId);
+
+    /** 아직 무효가 아닌 브로드캐스트에 revoked_at 을 쓴다. created_at 으로 그 달 파티션만 찾는다. */
+    void revokeBroadcast(UUID sourceEventId, Instant createdAt, Instant revokedAt);
+
     /** {@link #insertLiveBroadcast} 와 같되 같은 (source_event_id, created_at) 이 있으면 쓰지 않는다. */
     void insertLiveBroadcastIfAbsent(UUID sourceEventId, String type, UUID roomId, String title, String message,
                                      Instant createdAt, Instant audienceUntil);

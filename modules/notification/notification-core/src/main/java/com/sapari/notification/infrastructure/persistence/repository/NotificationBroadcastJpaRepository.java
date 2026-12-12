@@ -159,4 +159,12 @@ public interface NotificationBroadcastJpaRepository extends JpaRepository<Notifi
                            @Param("roomId") UUID roomId, @Param("title") String title,
                            @Param("message") String message, @Param("createdAt") Instant createdAt,
                            @Param("audienceUntil") Instant audienceUntil);
+
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE notification_schema.notification_broadcasts SET revoked_at = :revokedAt
+            WHERE source_event_id = :sourceEventId AND created_at = :createdAt AND revoked_at IS NULL
+            """)
+    int revoke(@Param("sourceEventId") UUID sourceEventId, @Param("createdAt") Instant createdAt,
+               @Param("revokedAt") Instant revokedAt);
 }

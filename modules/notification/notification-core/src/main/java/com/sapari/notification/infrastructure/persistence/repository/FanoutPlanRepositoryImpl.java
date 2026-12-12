@@ -30,6 +30,16 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
     }
 
     @Override
+    public void cancelUnfinished(UUID planId) {
+        planJpaRepository.cancelUnfinished(planId);
+    }
+
+    @Override
+    public void revokeBroadcast(UUID sourceEventId, Instant createdAt, Instant revokedAt) {
+        broadcastJpaRepository.revoke(sourceEventId, createdAt, revokedAt);
+    }
+
+    @Override
     public void insertLiveBroadcastIfAbsent(UUID sourceEventId, String type, UUID roomId, String title,
                                             String message, Instant createdAt, Instant audienceUntil) {
         broadcastJpaRepository.insertLiveIfAbsent(sourceEventId, type, roomId, title, message, createdAt,
