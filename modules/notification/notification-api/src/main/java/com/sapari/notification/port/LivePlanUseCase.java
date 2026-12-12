@@ -1,5 +1,6 @@
 package com.sapari.notification.port;
 
+import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
 
 /** 라이브 알림의 팬아웃 계획. 부르는 쪽은 notification-app 의 시계 스케줄러와 live 이벤트 소비자다. */
@@ -7,4 +8,7 @@ public interface LivePlanUseCase {
 
     /** START 계획을 PREPARED 로 만들고 묶음을 전부 미리 만든다. 계획 행이 이미 있으면 아무것도 쓰지 않는다. */
     void prepareStart(PrepareLiveStartCommand command);
+
+    /** SOON 계획(바로 진행)과 브로드캐스트를 쓴다. 계획 행이 이미 있으면 아무것도 쓰지 않는다. */
+    void createSoon(CreateLiveSoonCommand command);
 }

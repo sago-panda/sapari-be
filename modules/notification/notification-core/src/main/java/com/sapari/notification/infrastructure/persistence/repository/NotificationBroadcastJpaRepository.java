@@ -128,4 +128,20 @@ public interface NotificationBroadcastJpaRepository extends JpaRepository<Notifi
             ON CONFLICT (user_id, broadcast_id) DO NOTHING
             """)
     int markRead(@Param("userId") UUID userId, @Param("id") UUID id, @Param("createdAt") Instant createdAt);
+
+    /**
+     * 라이브 방 브로드캐스트. inserted_at 은 DEFAULT now()(이 트랜잭션의 시작 시각)로 둔다 — δ_b 가 그 값을
+     * 전제한다. reference 는 방이다(딥링크).
+     */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification_schema.notification_broadcasts
+                (source_event_id, type, audience_kind, audience_ref, title, message, reference_id, reference_type,
+                 created_at, audience_until)
+            VALUES (:sourceEventId, :type, 'LIVE_ROOM', :roomId, :title, :message, :roomId, 'LIVE_ROOM',
+                    :createdAt, :audienceUntil)
+            """)
+    int insertLive(@Param("sourceEventId") UUID sourceEventId, @Param("type") String type,
+                   @Param("roomId") UUID roomId, @Param("title") String title, @Param("message") String message,
+                   @Param("createdAt") Instant createdAt, @Param("audienceUntil") Instant audienceUntil);
 }

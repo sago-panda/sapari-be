@@ -1,5 +1,6 @@
 package com.sapari.notification.domain.repository;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -9,6 +10,13 @@ public interface FanoutPlanRepository {
 
     /** 계획 행을 쓴다. 같은 plan_id 가 있으면 쓰지 않고 false — 커밋 안 된 같은 행이 있으면 그 끝을 기다린다. */
     boolean insertPlanIfAbsent(NewFanoutPlan plan);
+
+    /**
+     * 라이브 방의 브로드캐스트를 쓴다. 평범한 INSERT 라 같은 (source_event_id, created_at) 이 있으면 실패한다 —
+     * 부르는 쪽이 계획 행 게이트를 먼저 지난다.
+     */
+    void insertLiveBroadcast(UUID sourceEventId, String type, UUID roomId, String title, String message,
+                             Instant createdAt, Instant audienceUntil);
 
     /** 묶음 하나를 쓴다. 같은 (plan_id, batch_no) 가 있으면 실패한다 — 겹친 준비가 남긴 구간을 덮지 않게. */
     void insertPendingBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId);

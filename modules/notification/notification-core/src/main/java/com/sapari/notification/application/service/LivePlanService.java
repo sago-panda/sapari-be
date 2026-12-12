@@ -3,12 +3,14 @@ package com.sapari.notification.application.service;
 import lombok.RequiredArgsConstructor;
 
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
 import com.sapari.notification.domain.model.FanoutLane;
 import com.sapari.notification.domain.model.LivePlanIds;
@@ -23,6 +25,9 @@ public class LivePlanService implements LivePlanUseCase {
 
     /** 시작 알림의 만료 = 시작 + 30분. 준비할 때는 시작 시각을 몰라 예약 시각으로 두고, 시작할 때 고친다. */
     static final Duration START_TTL = Duration.ofMinutes(30);
+
+    /** SOON 알림이 생긴 시각 = 예약 시각 − 10분(결정론 — 다시 와도 같은 created_at 이라 유니크가 막는다). */
+    static final Duration SOON_LEAD = Duration.ofMinutes(10);
 
     static final UUID FIRST_USER = new UUID(0L, 0L);
 
@@ -54,5 +59,24 @@ public class LivePlanService implements LivePlanUseCase {
             from = to.get();
             batchNo++;
         }
+    }
+
+    /**
+     * 두 문장이다(계획 · 브로드캐스트). 브로드캐스트의 inserted_at 이 이 트랜잭션의 시작 시각이라, 트랜잭션이
+     * 길면 "전체 읽음" 워터마크가 아직 안 보인 행을 삼킨다 — 렌더링·검증은 명령을 만들 때 이미 끝났다.
+     * 계획 행이 이미 있으면(겹친 ④, 재시도) 브로드캐스트를 쓰지 않고 끝낸다. 값이 결정론이라 앞이 쓴 것과 같다.
+     */
+    @Override
+    @Transactional
+    public void createSoon(CreateLiveSoonCommand command) {
+        UUID planId = LivePlanIds.soon(command.roomId(), command.scheduledAt());
+        Instant deadline = command.scheduledAt();
+        boolean mine = planRepository.insertPlanIfAbsent(new NewFanoutPlan(planId, FanoutLane.FANOUT,
+                "LIVE_STARTING_SOON", command.roomId(), PlanStatus.ACTIVE, deadline, command.payload(), 1));
+        if (!mine) {
+            return;
+        }
+        planRepository.insertLiveBroadcast(planId, "LIVE_STARTING_SOON", command.roomId(), command.title(),
+                command.message(), command.scheduledAt().minus(SOON_LEAD), deadline);
     }
 }

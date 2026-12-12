@@ -2,6 +2,7 @@ package com.sapari.notification.infrastructure.persistence.repository;
 
 import lombok.RequiredArgsConstructor;
 
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -15,11 +16,18 @@ import com.sapari.notification.domain.repository.FanoutPlanRepository;
 public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
 
     private final FanoutPlanJpaRepository planJpaRepository;
+    private final NotificationBroadcastJpaRepository broadcastJpaRepository;
 
     @Override
     public boolean insertPlanIfAbsent(NewFanoutPlan plan) {
         return !planJpaRepository.insertIfAbsent(plan.planId(), plan.lane().name(), plan.type(), plan.audienceRef(),
                 plan.status().name(), plan.deadline(), plan.payload(), plan.nextBatchNo()).isEmpty();
+    }
+
+    @Override
+    public void insertLiveBroadcast(UUID sourceEventId, String type, UUID roomId, String title, String message,
+                                    Instant createdAt, Instant audienceUntil) {
+        broadcastJpaRepository.insertLive(sourceEventId, type, roomId, title, message, createdAt, audienceUntil);
     }
 
     @Override

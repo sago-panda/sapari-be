@@ -51,4 +51,17 @@ public final class FanoutFixtures {
                 rs.getTimestamp(3).toInstant(), rs.getString(4), rs.getString(5)), planId);
         return plans.isEmpty() ? null : plans.getFirst();
     }
+
+    public record Broadcast(UUID id, String type, UUID audienceRef, Instant createdAt, Instant audienceUntil,
+                            Instant revokedAt) {
+    }
+
+    public List<Broadcast> broadcasts(UUID sourceEventId) {
+        return jdbc.query("""
+                SELECT id, type, audience_ref, created_at, audience_until, revoked_at
+                FROM notification_schema.notification_broadcasts WHERE source_event_id = ?
+                """, (rs, i) -> new Broadcast(rs.getObject(1, UUID.class), rs.getString(2), rs.getObject(3, UUID.class),
+                rs.getTimestamp(4).toInstant(), rs.getTimestamp(5).toInstant(),
+                rs.getTimestamp(6) == null ? null : rs.getTimestamp(6).toInstant()), sourceEventId);
+    }
 }

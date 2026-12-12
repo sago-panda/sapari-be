@@ -22,6 +22,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 
+import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
 import com.sapari.notification.domain.model.LivePlanIds;
 import com.sapari.notification.port.LivePlanUseCase;
@@ -177,6 +178,57 @@ class LivePlanServiceTest extends AbstractNotificationPersistenceTest {
             insert.setObject(1, planId);
             insert.executeUpdate();
         }
+    }
+
+    /** SOON 은 바로 진행한다 — 묶음은 진행기가 만든다(next_batch_no = 1). 알림함에는 브로드캐스트 1행. */
+    @Test
+    void SOON_은_진행할_계획과_브로드캐스트를_쓴다() {
+        plans.createSoon(soon());
+
+        UUID planId = LivePlanIds.soon(room, scheduledAt);
+        FanoutFixtures.Plan plan = fixtures.plan(planId);
+        assertThat(plan.status()).isEqualTo("ACTIVE");
+        assertThat(plan.nextBatchNo()).isEqualTo(1);
+        assertThat(plan.deadline()).isEqualTo(scheduledAt);
+        assertThat(fixtures.batches(planId)).isEmpty();
+        assertThat(fixtures.broadcasts(planId)).singleElement().satisfies(b -> {
+            assertThat(b.type()).isEqualTo("LIVE_STARTING_SOON");
+            assertThat(b.audienceRef()).isEqualTo(room);
+            assertThat(b.createdAt()).isEqualTo(scheduledAt.minus(10, ChronoUnit.MINUTES));
+            assertThat(b.audienceUntil()).isEqualTo(scheduledAt);
+        });
+    }
+
+    /** 겹친 ④·재시도는 오류 없이 조용히 끝난다 — 브로드캐스트 유니크 위반까지 가지 않는다. */
+    @Test
+    void SOON_을_다시_만들면_아무것도_쓰지_않는다() {
+        plans.createSoon(soon());
+
+        plans.createSoon(soon());
+
+        assertThat(fixtures.broadcasts(LivePlanIds.soon(room, scheduledAt))).hasSize(1);
+    }
+
+    @Test
+    void 겹친_SOON_은_앞이_커밋하면_브로드캐스트를_쓰지_않는다() throws Exception {
+        UUID planId = LivePlanIds.soon(room, scheduledAt);
+        try (Connection other = dataSource.getConnection()) {
+            other.setAutoCommit(false);
+            insertPreparedPlan(other, planId);
+
+            CompletableFuture<Void> mine = CompletableFuture.runAsync(() -> plans.createSoon(soon()));
+            Thread.sleep(300);
+            assertThat(mine).isNotDone();
+
+            other.commit();
+            mine.get(5, TimeUnit.SECONDS);
+        }
+
+        assertThat(fixtures.broadcasts(planId)).isEmpty();
+    }
+
+    private CreateLiveSoonCommand soon() {
+        return new CreateLiveSoonCommand(room, scheduledAt, PAYLOAD, "곧 시작", "10분 뒤 시작합니다");
     }
 
     @Test
