@@ -1,9 +1,12 @@
 package com.sapari.notification.domain.repository;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import com.sapari.notification.domain.model.ActivePlan;
+import com.sapari.notification.domain.model.LeasedBatch;
 import com.sapari.notification.domain.model.NewFanoutPlan;
 
 public interface FanoutPlanRepository {
@@ -39,4 +42,43 @@ public interface FanoutPlanRepository {
      * 사용자 — 크기 {@code size} 인 구간 [from, 그 사용자) 의 끝. 남은 사람이 size 명 이하면 비어 있다.
      */
     Optional<UUID> nextLiveBoundary(UUID roomId, UUID fromUserId, int size);
+
+    /** ACTIVE 이고 마감 전인 계획. PREPARED 는 넣지 않는다 — 묶음이 PENDING 이어도 방이 아직 시작 전이다. */
+    List<ActivePlan> findActivePlans(Instant now);
+
+    /** 꺼낼 수 있는 묶음 번호(PENDING, 또는 리스가 끝난 PUBLISHED)를 번호 순으로 limit 개. */
+    List<Integer> findPickableBatchNos(UUID planId, Instant now, int limit);
+
+    /**
+     * 조건부로 리스를 잡는다 — 그 사이 다른 리더가 먼저 잡았으면 비어 있다. 잡으면 attempt 를 올린다.
+     */
+    Optional<LeasedBatch> lease(UUID planId, int batchNo, Instant now, Instant leaseUntil);
+
+    /**
+     * 미리 만들지 않은 계획의 다음 묶음을 만들 차례를 잡는다 — 계획 행을 FOR UPDATE 로 잠그고 next_batch_no 와
+     * 앞 묶음의 끝(첫 묶음이면 비어 있다)을 돌려준다. 묶음이 다 있으면(next_batch_no NULL) 비어 있다.
+     */
+    Optional<NextBatchSlot> lockNextBatchSlot(UUID planId);
+
+    /** 리스를 잡은 상태(PUBLISHED, attempt 1)로 묶음을 쓰고 계획의 next_batch_no 를 고친다(null = 다 만들었다). */
+    void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Instant leaseUntil,
+                           Integer nextBatchNo);
+
+    /**
+     * ACTIVE 계획 중 ⓐ 열린 끝 묶음이 있고 모든 묶음을 펼쳤거나 ⓑ 마감이 지난 것을 DONE 으로 바꾼다.
+     */
+    List<CompletedPlan> completePlans(Instant now);
+
+    /**
+     * @param expired           ⓑ(마감) 로 끝났다
+     * @param undispatchedBatches 끝낸 순간 펼치지 못한 묶음 수
+     */
+    record CompletedPlan(UUID planId, boolean expired, int undispatchedBatches) {
+    }
+
+    /**
+     * @param previousTo 앞 묶음의 끝. 첫 묶음이면 null
+     */
+    record NextBatchSlot(int batchNo, UUID previousTo) {
+    }
 }

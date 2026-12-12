@@ -3,11 +3,15 @@ package com.sapari.notification.infrastructure.persistence.repository;
 import lombok.RequiredArgsConstructor;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import org.springframework.stereotype.Repository;
 
+import com.sapari.notification.domain.model.ActivePlan;
+import com.sapari.notification.domain.model.FanoutLane;
+import com.sapari.notification.domain.model.LeasedBatch;
 import com.sapari.notification.domain.model.NewFanoutPlan;
 import com.sapari.notification.domain.repository.FanoutPlanRepository;
 
@@ -60,5 +64,52 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
     @Override
     public Optional<UUID> nextLiveBoundary(UUID roomId, UUID fromUserId, int size) {
         return planJpaRepository.nextLiveBoundary(roomId, fromUserId, size).stream().findFirst();
+    }
+
+    @Override
+    public List<ActivePlan> findActivePlans(Instant now) {
+        return planJpaRepository.findActivePlans(now).stream()
+                .map(r -> new ActivePlan((UUID) r[0], FanoutLane.valueOf((String) r[1]), (String) r[2], (UUID) r[3],
+                        toInstant(r[4]), (String) r[5], r[6] == null ? null : ((Number) r[6]).intValue(),
+                        ((Number) r[7]).intValue()))
+                .toList();
+    }
+
+    @Override
+    public List<Integer> findPickableBatchNos(UUID planId, Instant now, int limit) {
+        return planJpaRepository.findPickableBatchNos(planId, now, limit);
+    }
+
+    @Override
+    public Optional<LeasedBatch> lease(UUID planId, int batchNo, Instant now, Instant leaseUntil) {
+        return planJpaRepository.lease(planId, batchNo, now, leaseUntil).stream()
+                .map(r -> new LeasedBatch(((Number) r[0]).intValue(), ((Number) r[1]).intValue(), (UUID) r[2],
+                        (UUID) r[3], (UUID) r[4]))
+                .findFirst();
+    }
+
+    private static Instant toInstant(Object value) {
+        return value instanceof java.sql.Timestamp ts ? ts.toInstant() : (Instant) value;
+    }
+
+    @Override
+    public Optional<NextBatchSlot> lockNextBatchSlot(UUID planId) {
+        return planJpaRepository.lockNextBatchSlot(planId).stream()
+                .map(r -> new NextBatchSlot(((Number) r[0]).intValue(), (UUID) r[1]))
+                .findFirst();
+    }
+
+    @Override
+    public void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Instant leaseUntil,
+                                  Integer nextBatchNo) {
+        planJpaRepository.insertLeasedBatch(planId, batchNo, fromUserId, toUserId, leaseUntil);
+        planJpaRepository.updateNextBatchNo(planId, nextBatchNo);
+    }
+
+    @Override
+    public List<CompletedPlan> completePlans(Instant now) {
+        return planJpaRepository.completePlans(now).stream()
+                .map(r -> new CompletedPlan((UUID) r[0], (Boolean) r[1], ((Number) r[2]).intValue()))
+                .toList();
     }
 }
