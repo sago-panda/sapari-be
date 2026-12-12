@@ -24,6 +24,7 @@ import org.springframework.test.context.TestPropertySource;
 
 import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
+import com.sapari.notification.command.StartLiveCommand;
 import com.sapari.notification.domain.model.LivePlanIds;
 import com.sapari.notification.port.LivePlanUseCase;
 import com.sapari.notification.support.AbstractNotificationPersistenceTest;
@@ -225,6 +226,119 @@ class LivePlanServiceTest extends AbstractNotificationPersistenceTest {
         }
 
         assertThat(fixtures.broadcasts(planId)).isEmpty();
+    }
+
+    @Test
+    void 준비한_계획을_시작하면_미리_만든_묶음으로_진행하고_브로드캐스트를_쓴다() {
+        for (int n = 1; n <= 4; n++) {
+            fixtures.subscribe(room, user(room, n), null);
+        }
+        plans.prepareStart(new PrepareLiveStartCommand(room, scheduledAt, PAYLOAD));
+        StartLiveCommand start = start(scheduledAt.plus(3, ChronoUnit.MINUTES));
+
+        plans.start(start);
+
+        UUID planId = LivePlanIds.start(room, scheduledAt);
+        FanoutFixtures.Plan plan = fixtures.plan(planId);
+        assertThat(plan.status()).isEqualTo("ACTIVE");
+        assertThat(plan.nextBatchNo()).isNull();
+        assertThat(plan.deadline()).isEqualTo(start.startedAt().plus(30, ChronoUnit.MINUTES));
+        assertThat(fixtures.batches(planId)).hasSize(2);
+        assertThat(fixtures.broadcasts(start.eventId())).singleElement().satisfies(b -> {
+            assertThat(b.type()).isEqualTo("LIVE_STARTING");
+            assertThat(b.createdAt()).isEqualTo(start.startedAt());
+            assertThat(b.audienceUntil()).isEqualTo(plan.deadline());
+        });
+    }
+
+    /** T-10 전에 시작하면 준비한 계획이 없다 — 진행할 계획을 바로 만들고 묶음은 진행기가 만든다. */
+    @Test
+    void 준비_없이_시작하면_진행할_계획을_만든다() {
+        StartLiveCommand start = start(Instant.now());
+
+        plans.start(start);
+
+        UUID planId = LivePlanIds.start(room, scheduledAt);
+        FanoutFixtures.Plan plan = fixtures.plan(planId);
+        assertThat(plan.status()).isEqualTo("ACTIVE");
+        assertThat(plan.nextBatchNo()).isEqualTo(1);
+        assertThat(fixtures.batches(planId)).isEmpty();
+        assertThat(fixtures.broadcasts(start.eventId())).hasSize(1);
+    }
+
+    /**
+     * 처리를 마친 시작 이벤트가 다시 와도(재배달) 오류 없이 끝나고, 이미 끝난 계획을 되살리지 않는다. 계획 행 INSERT
+     * 가 평범한 INSERT 면 여기서 매번 23505 로 실패해 그 메시지가 영원히 처리되지 않는다.
+     */
+    @Test
+    void 처리한_시작이_다시_와도_오류_없이_끝나고_끝난_계획을_되살리지_않는다() {
+        StartLiveCommand start = start(Instant.now());
+        plans.start(start);
+        UUID planId = LivePlanIds.start(room, scheduledAt);
+        jdbc.update("UPDATE notification_schema.fanout_plans SET status = 'DONE' WHERE plan_id = ?", planId);
+
+        plans.start(start);
+
+        assertThat(fixtures.plan(planId).status()).isEqualTo("DONE");
+        assertThat(fixtures.broadcasts(start.eventId())).hasSize(1);
+    }
+
+    /**
+     * 준비(트랜잭션 B)가 아직 커밋하지 않았으면 PREPARED 를 찾는 UPDATE 는 기다리지 않고 0행이다. 그래서 계획 행
+     * INSERT 로 그 끝을 기다리고, 준비가 커밋하면 다음 UPDATE 가 그 행을 진행 상태로 바꾼다.
+     */
+    @Test
+    void 준비가_진행_중일_때_시작하면_준비가_커밋한_뒤_그_계획을_진행한다() throws Exception {
+        UUID planId = LivePlanIds.start(room, scheduledAt);
+        StartLiveCommand start = start(Instant.now());
+        try (Connection preparing = dataSource.getConnection()) {
+            preparing.setAutoCommit(false);
+            insertPreparedPlan(preparing, planId);
+            try (PreparedStatement batch = preparing.prepareStatement("""
+                    INSERT INTO notification_schema.fanout_batches (plan_id, batch_no, from_user_id, status)
+                    VALUES (?, 1, '00000000-0000-0000-0000-000000000000', 'PENDING')
+                    """)) {
+                batch.setObject(1, planId);
+                batch.executeUpdate();
+            }
+
+            CompletableFuture<Void> starting = CompletableFuture.runAsync(() -> plans.start(start));
+            Thread.sleep(300);
+            assertThat(starting).isNotDone();
+
+            preparing.commit();
+            starting.get(5, TimeUnit.SECONDS);
+        }
+
+        FanoutFixtures.Plan plan = fixtures.plan(planId);
+        assertThat(plan.status()).isEqualTo("ACTIVE");
+        assertThat(plan.nextBatchNo()).isNull();
+        assertThat(fixtures.batches(planId)).hasSize(1);
+    }
+
+    @Test
+    void 준비가_롤백하면_시작이_진행할_계획을_만든다() throws Exception {
+        UUID planId = LivePlanIds.start(room, scheduledAt);
+        try (Connection preparing = dataSource.getConnection()) {
+            preparing.setAutoCommit(false);
+            insertPreparedPlan(preparing, planId);
+
+            CompletableFuture<Void> starting = CompletableFuture.runAsync(() -> plans.start(start(Instant.now())));
+            Thread.sleep(300);
+            assertThat(starting).isNotDone();
+
+            preparing.rollback();
+            starting.get(5, TimeUnit.SECONDS);
+        }
+
+        FanoutFixtures.Plan plan = fixtures.plan(planId);
+        assertThat(plan.status()).isEqualTo("ACTIVE");
+        assertThat(plan.nextBatchNo()).isEqualTo(1);
+    }
+
+    private StartLiveCommand start(Instant startedAt) {
+        return new StartLiveCommand(room, scheduledAt, UUID.randomUUID(), startedAt.truncatedTo(ChronoUnit.MILLIS),
+                PAYLOAD, "시작", "방송을 시작했습니다");
     }
 
     private CreateLiveSoonCommand soon() {

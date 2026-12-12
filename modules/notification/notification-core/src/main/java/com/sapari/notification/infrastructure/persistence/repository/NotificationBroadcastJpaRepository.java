@@ -144,4 +144,19 @@ public interface NotificationBroadcastJpaRepository extends JpaRepository<Notifi
     int insertLive(@Param("sourceEventId") UUID sourceEventId, @Param("type") String type,
                    @Param("roomId") UUID roomId, @Param("title") String title, @Param("message") String message,
                    @Param("createdAt") Instant createdAt, @Param("audienceUntil") Instant audienceUntil);
+
+    /** {@link #insertLive} 와 같되 이벤트 재배달로 같은 행이 다시 오면 쓰지 않는다. */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification_schema.notification_broadcasts
+                (source_event_id, type, audience_kind, audience_ref, title, message, reference_id, reference_type,
+                 created_at, audience_until)
+            VALUES (:sourceEventId, :type, 'LIVE_ROOM', :roomId, :title, :message, :roomId, 'LIVE_ROOM',
+                    :createdAt, :audienceUntil)
+            ON CONFLICT (source_event_id, created_at) DO NOTHING
+            """)
+    int insertLiveIfAbsent(@Param("sourceEventId") UUID sourceEventId, @Param("type") String type,
+                           @Param("roomId") UUID roomId, @Param("title") String title,
+                           @Param("message") String message, @Param("createdAt") Instant createdAt,
+                           @Param("audienceUntil") Instant audienceUntil);
 }

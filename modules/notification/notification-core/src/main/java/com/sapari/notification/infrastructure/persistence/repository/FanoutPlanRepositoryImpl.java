@@ -25,6 +25,18 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
     }
 
     @Override
+    public boolean activatePrepared(UUID planId, Instant deadline) {
+        return planJpaRepository.activatePrepared(planId, deadline) == 1;
+    }
+
+    @Override
+    public void insertLiveBroadcastIfAbsent(UUID sourceEventId, String type, UUID roomId, String title,
+                                            String message, Instant createdAt, Instant audienceUntil) {
+        broadcastJpaRepository.insertLiveIfAbsent(sourceEventId, type, roomId, title, message, createdAt,
+                audienceUntil);
+    }
+
+    @Override
     public void insertLiveBroadcast(UUID sourceEventId, String type, UUID roomId, String title, String message,
                                     Instant createdAt, Instant audienceUntil) {
         broadcastJpaRepository.insertLive(sourceEventId, type, roomId, title, message, createdAt, audienceUntil);

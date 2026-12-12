@@ -12,6 +12,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.sapari.notification.command.CreateLiveSoonCommand;
 import com.sapari.notification.command.PrepareLiveStartCommand;
+import com.sapari.notification.command.StartLiveCommand;
 import com.sapari.notification.domain.model.FanoutLane;
 import com.sapari.notification.domain.model.LivePlanIds;
 import com.sapari.notification.domain.model.NewFanoutPlan;
@@ -78,5 +79,33 @@ public class LivePlanService implements LivePlanUseCase {
         }
         planRepository.insertLiveBroadcast(planId, "LIVE_STARTING_SOON", command.roomId(), command.title(),
                 command.message(), command.scheduledAt().minus(SOON_LEAD), deadline);
+    }
+
+    /**
+     * 문장은 많아야 넷(UPDATE · 계획 INSERT · UPDATE · 브로드캐스트)이다.
+     *
+     * <p>PREPARED 를 찾는 UPDATE 는 아직 커밋 안 된 준비(트랜잭션 B)를 보지 못하고 기다리지도 않아 0행이다. 그래서
+     * 0행을 "계획 없음" 으로 단정하지 않고 계획 행 INSERT(ON CONFLICT DO NOTHING)로 가른다. 그 INSERT 는 진행 중인
+     * 준비가 끝날 때까지 기다린다 — 준비가 롤백하면 이 행이 들어가 진행할 계획이 되고(묶음은 진행기가 만든다),
+     * 커밋하면 0행이고 이어지는 UPDATE 가 그 커밋된 행을 본다(READ COMMITTED 는 문장마다 새로 본다). 그래도 0행이면
+     * 계획이 이미 PREPARED 가 아니다 — 처리를 마친 시작의 재배달이고, 계획은 건드리지 않는다.
+     *
+     * <p>평범한 INSERT 로 PK 위반(23505)을 받아 재배달로 다시 하는 방법은 쓰지 않는다. 처리를 마친 뒤의 재배달이
+     * 매번 같은 위반으로 실패해 그 메시지가 끝나지 않는다.
+     */
+    @Override
+    @Transactional
+    public void start(StartLiveCommand command) {
+        UUID planId = LivePlanIds.start(command.roomId(), command.scheduledAt());
+        Instant deadline = command.startedAt().plus(START_TTL);
+        if (!planRepository.activatePrepared(planId, deadline)) {
+            boolean created = planRepository.insertPlanIfAbsent(new NewFanoutPlan(planId, FanoutLane.FANOUT,
+                    "LIVE_STARTING", command.roomId(), PlanStatus.ACTIVE, deadline, command.payload(), 1));
+            if (!created) {
+                planRepository.activatePrepared(planId, deadline);
+            }
+        }
+        planRepository.insertLiveBroadcastIfAbsent(command.eventId(), "LIVE_STARTING", command.roomId(),
+                command.title(), command.message(), command.startedAt(), deadline);
     }
 }

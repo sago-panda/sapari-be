@@ -26,6 +26,13 @@ public interface FanoutPlanJpaRepository extends JpaRepository<FanoutPlanEntity,
                               @Param("deadline") Instant deadline, @Param("payload") String payload,
                               @Param("nextBatchNo") Integer nextBatchNo);
 
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            UPDATE notification_schema.fanout_plans SET status = 'ACTIVE', deadline = :deadline, updated_at = now()
+            WHERE plan_id = :planId AND status = 'PREPARED'
+            """)
+    int activatePrepared(@Param("planId") UUID planId, @Param("deadline") Instant deadline);
+
     /** 부분 인덱스 ix_live_audiences_active (room_id, user_id) WHERE unsubscribed_at IS NULL 을 따라 읽는다. */
     @Query(nativeQuery = true, value = """
             SELECT user_id FROM notification_schema.live_audiences
