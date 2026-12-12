@@ -55,7 +55,10 @@ public class ApiSecurityConfig {
     private static final String[] CUSTOMER_PROTECTED_MATCHERS = {
             "/api/v1/customers/auth/me",
             "/api/v1/customers/auth/me/nickname",
-            "/api/v1/customers/auth/me/profile-image"
+            "/api/v1/customers/auth/me/profile-image",
+            // 구매자·판매자 공용(판매자 알림도 푸시로 간다). @CurrentUserId 도 미인증을 401 로 돌리지만, 그건
+            // 파라미터 해석 순서에 기대는 것이라 경로로도 막는다.
+            "/api/v1/notifications/**"
     };
 
     @Bean

@@ -1,12 +1,40 @@
+plugins {
+    id 'java-library'
+}
+
 dependencies {
     implementation(project(':modules:notification:notification-api'))
+    api(project(':storage:db-core'))
+    implementation(project(':common:global'))
+    implementation(project(':common:page'))
+    implementation(project(':common:core'))
 
     implementation 'org.springframework.boot:spring-boot-starter'
     implementation 'com.solapi:sdk:1.0.3'
     implementation 'com.resend:resend-java:+'
 
+    runtimeOnly 'org.postgresql:postgresql'
+
+    implementation 'org.mapstruct:mapstruct:1.5.5.Final'
+    annotationProcessor 'org.mapstruct:mapstruct-processor:1.5.5.Final'
+    annotationProcessor 'org.projectlombok:lombok-mapstruct-binding:0.2.0'
+
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+
+    // 영속 통합 테스트: 운영 마이그레이션(db/migration/notification)을 Flyway 로 그대로 돌린 postgres 에서 잰다.
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-flyway'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
 }
 
 tasks.register("prepareKotlinBuildScriptModel"){}
+
+// 테스트가 db/migration/notification 의 SQL 을 런타임에 읽는다. Gradle 이 모르는 입력이면 마이그레이션만
+// 바꾼 변경에서 test 가 UP-TO-DATE 로 건너뛴다.
+tasks.named('test') {
+    inputs.dir(rootProject.file('db/migration/notification'))
+            .withPropertyName('notificationMigrations')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}
