@@ -36,7 +36,11 @@ public class PlanProgressor {
     /** 적립이 부동소수 합으로 1 에 조금 못 미치는 것을 1 로 본다(0.2 다섯 번). */
     private static final double EPSILON = 1e-9;
 
-    /** 대상 수를 다시 세는 주기. 자리값 — 100만 명 방이면 부분 인덱스 1백만 항목을 훑는 비용이다(재지 않았다). */
+    /**
+     * 대상 수를 다시 세는 주기. 자리값. 한 번 세는 비용은 리뷰 실측으로 약 8,000 buffers · 73ms(캐시 거주)다 — 한 방
+     * 구독 100만 행(묘비 5%), 그 방만 있는 표본이라 enable_seqscan=off 로 ix_live_audiences_active 경로를 강제해 잰
+     * 값이다. 리더 회차 넷에 한 번 그만큼을 발행 대신 쓴다.
+     */
     static final Duration AUDIENCE_RECOUNT = Duration.ofSeconds(60);
 
     private final FanoutPlanRepository planRepository;

@@ -60,6 +60,9 @@ public interface FanoutPlanRepository {
     /**
      * 꺼낼 수 있는 묶음 번호(PENDING, 또는 리스가 끝난 PUBLISHED)를 번호 순으로 limit 개. 리스 조건은 빼면 안 된다 —
      * 리스 중이거나 펼친 묶음은 낮은 번호에 쌓이므로 LIMIT 이 그것으로 차서 아무것도 꺼내지 못한다.
+     *
+     * <p>같은 조건이 {@link #lease} 에도 있고 각자 다른 이유로 필요하다(여기: LIMIT 을 꺼낼 수 있는 후보로 채운다 /
+     * 저기: 겹친 리더를 막는다). 한쪽을 지워도 진행기 회차의 결과는 다른 쪽이 지켜 주므로, 테스트는 둘을 따로 잰다.
      */
     List<Integer> findPickableBatchNos(UUID planId, int limit);
 
