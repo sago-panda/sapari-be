@@ -6,6 +6,7 @@ import java.util.Optional;
 import java.util.UUID;
 
 import com.sapari.notification.domain.model.ActivePlan;
+import com.sapari.notification.domain.model.FanoutLane;
 import com.sapari.notification.domain.model.LeasedBatch;
 import com.sapari.notification.domain.model.NewFanoutPlan;
 
@@ -42,6 +43,15 @@ public interface FanoutPlanRepository {
      * 사용자 — 크기 {@code size} 인 구간 [from, 그 사용자) 의 끝. 남은 사람이 size 명 이하면 비어 있다.
      */
     Optional<UUID> nextLiveBoundary(UUID roomId, UUID fromUserId, int size);
+
+    /**
+     * 계획 대상 수 — FANOUT 은 그 방을 구독 중인 사람, CAMPAIGN 은 마케팅 동의자. 진행기가 계획을 처음 볼 때 한 번
+     * 센다.
+     */
+    long countAudience(FanoutLane lane, UUID audienceRef);
+
+    /** {@link #nextLiveBoundary} 를 레인의 대상으로 — CAMPAIGN 은 마케팅 동의자를 user_id 순으로 본다. */
+    Optional<UUID> nextBoundary(FanoutLane lane, UUID audienceRef, UUID fromUserId, int size);
 
     /** ACTIVE 이고 마감 전인 계획. PREPARED 는 넣지 않는다 — 묶음이 PENDING 이어도 방이 아직 시작 전이다. */
     List<ActivePlan> findActivePlans(Instant now);

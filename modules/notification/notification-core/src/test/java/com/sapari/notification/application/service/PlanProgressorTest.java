@@ -42,7 +42,8 @@ import com.sapari.notification.support.RecordingBatchPublisher;
  */
 @Import({LivePlanService.class, PlanProgressor.class, BatchLeaser.class, FanoutConfig.class, TimeProvider.class,
         PlanProgressorTest.Fakes.class})
-@TestPropertySource(properties = {"sapari.notification.fanout.batch-size=2", "sapari.notification.fanout.lease=30s"})
+@TestPropertySource(properties = {"sapari.notification.fanout.batch-size=2", "sapari.notification.fanout.lease=30s",
+        "sapari.notification.fanout.devices-per-user=1.0", "sapari.notification.fanout.min-share=0.1"})
 class PlanProgressorTest extends AbstractNotificationPersistenceTest {
 
     static final String PAYLOAD = "{\"title\":\"시작\"}";
@@ -226,6 +227,126 @@ class PlanProgressorTest extends AbstractNotificationPersistenceTest {
 
         assertThat(leaser.lease(planId, 1, clock.instant())).isPresent();
         assertThat(leaser.lease(planId, 1, clock.instant())).isEmpty();
+    }
+
+    /**
+     * 끝낼 수 있는 계획끼리는 마감이 이른 쪽부터 꺼낸다. 다만 예산의 10% 는 맨 앞이 아닌 계획에 돌아가며 준다 —
+     * 큰 계획 뒤에 선 작은 계획이 그 계획이 끝날 때까지 굶지 않게. 예산 2 면 다섯 회차에 한 번이다.
+     */
+    @Test
+    void 마감이_이른_계획부터_꺼내되_예산의_10퍼센트는_다른_계획에_돌린다() {
+        UUID soonRoom = UUID.randomUUID();
+        for (int n = 1; n <= 20; n++) {
+            fixtures.subscribe(soonRoom, user(soonRoom, n), null);
+        }
+        plans.createSoon(new CreateLiveSoonCommand(soonRoom, scheduledAt, PAYLOAD, "t", "m"));   // 마감 10분 뒤
+        UUID later = startedPlanWith(1);                                                         // 마감 30분 뒤
+
+        List<UUID> perTick = new java.util.ArrayList<>();
+        for (int tick = 1; tick <= 5; tick++) {
+            progressor.tick(budget(2));
+            List<BatchMessage> sent = publisher.drain();
+            assertThat(sent).hasSize(2);
+            perTick.add(sent.stream().anyMatch(m -> m.planId().equals(later)) ? later : null);
+        }
+
+        assertThat(perTick).containsExactly(null, null, null, null, later);
+    }
+
+    /**
+     * 몫으로 마감까지 끝낼 수 없는 계획은 EDF 앞자리에 두지 않는다 — 끝낼 수 있는 계획이 먼저 쓰고 남은 것만 받는다.
+     * 그 계획은 수요 d 에서 빠지고 "끝낼 수 없는 계획 수" 로 센다.
+     *
+     * <p>몫 0.02기기/s: SOON(20명, 600초 남음)은 12기기까지만 보낼 수 있어 끝낼 수 없다. START(1명, 1,800초 남음)는
+     * 36기기까지라 끝낼 수 있다. 수요 = 1 ÷ 1,800.
+     */
+    @Test
+    void 끝낼_수_없는_계획은_남는_예산만_받고_수요에서_빠진다() {
+        UUID soonRoom = UUID.randomUUID();
+        for (int n = 1; n <= 20; n++) {
+            fixtures.subscribe(soonRoom, user(soonRoom, n), null);
+        }
+        plans.createSoon(new CreateLiveSoonCommand(soonRoom, scheduledAt, PAYLOAD, "t", "m"));
+        UUID feasible = startedPlanWith(1);
+        Map<FanoutLane, LaneBudget> tight = Map.of(FanoutLane.FANOUT, new LaneBudget(1, 0.02),
+                FanoutLane.CAMPAIGN, new LaneBudget(0, 0));
+
+        TickReport first = progressor.tick(tight);
+
+        assertThat(publisher.drain()).extracting(BatchMessage::planId).containsExactly(feasible);
+        TickReport.LaneReport fanout = first.lanes().get(FanoutLane.FANOUT);
+        assertThat(fanout.infeasiblePlans()).isEqualTo(1);
+        assertThat(fanout.demandDevicesPerSecond()).isCloseTo(1.0 / 1800, org.assertj.core.data.Offset.offset(1e-6));
+
+        progressor.tick(tight);
+
+        assertThat(publisher.drain()).extracting(BatchMessage::planId)
+                .containsExactly(LivePlanIds.soon(soonRoom, scheduledAt));
+    }
+
+    /**
+     * 혼자서는 끝낼 수 있어도 마감이 이른 계획 뒤에 서면 못 끝낼 수 있다. 몫 0.02기기/s: SOON(11명, 600초)은
+     * 11 ≤ 12 라 끝낼 수 있고, START(26명, 1,800초)는 혼자면 26 ≤ 36 이지만 앞의 11 을 더하면 37 > 36 이다.
+     */
+    @Test
+    void 끝낼_수_있는가는_마감이_이른_계획들의_남은_양까지_더해_본다() {
+        UUID soonRoom = UUID.randomUUID();
+        for (int n = 1; n <= 11; n++) {
+            fixtures.subscribe(soonRoom, user(soonRoom, n), null);
+        }
+        plans.createSoon(new CreateLiveSoonCommand(soonRoom, scheduledAt, PAYLOAD, "t", "m"));
+        startedPlanWith(26);
+
+        TickReport report = progressor.tick(Map.of(FanoutLane.FANOUT, new LaneBudget(0, 0.02),
+                FanoutLane.CAMPAIGN, new LaneBudget(0, 0)));
+
+        TickReport.LaneReport fanout = report.lanes().get(FanoutLane.FANOUT);
+        assertThat(fanout.infeasiblePlans()).isEqualTo(1);
+        assertThat(fanout.demandDevicesPerSecond()).isCloseTo(11.0 / 600, org.assertj.core.data.Offset.offset(1e-6));
+    }
+
+    /** 펼친 묶음만큼 남은 양이 줄어 끝낼 수 없던 계획이 끝낼 수 있게 된다. 40명 → 묶음 셋(6명) 펼침 → 34 ≤ 36. */
+    @Test
+    void 펼친_묶음만큼_남은_양이_줄어든다() {
+        UUID planId = startedPlanWith(40);
+        Map<FanoutLane, LaneBudget> judgeOnly = Map.of(FanoutLane.FANOUT, new LaneBudget(0, 0.02),
+                FanoutLane.CAMPAIGN, new LaneBudget(0, 0));
+        assertThat(progressor.tick(judgeOnly).lanes().get(FanoutLane.FANOUT).infeasiblePlans()).isEqualTo(1);
+
+        for (int batchNo = 1; batchNo <= 3; batchNo++) {
+            dispatch(planId, batchNo);
+        }
+
+        assertThat(progressor.tick(judgeOnly).lanes().get(FanoutLane.FANOUT).infeasiblePlans()).isZero();
+    }
+
+    /**
+     * 캠페인 계획의 대상은 마케팅 동의자다(설정 행의 marketing_consented_at). 동의 안 한 사람은 경계에 세지 않는다.
+     * 캠페인 계획을 만드는 쪽은 아직 없어(P4) 계획 행을 직접 넣는다.
+     */
+    @Test
+    void 캠페인_계획의_묶음은_마케팅_동의자로_나눈다() {
+        jdbc.update("DELETE FROM notification_schema.notification_settings");
+        UUID base = UUID.randomUUID();
+        for (int n = 1; n <= 4; n++) {
+            jdbc.update("""
+                    INSERT INTO notification_schema.notification_settings
+                        (user_id, marketing_enabled, marketing_consented_at, created_at, updated_at)
+                    VALUES (?, ?, ?, now(), now())
+                    """, user(base, n), n != 2, n != 2 ? java.sql.Timestamp.from(clock.instant()) : null);
+        }
+        UUID planId = UUID.randomUUID();
+        jdbc.update("""
+                INSERT INTO notification_schema.fanout_plans (plan_id, lane, type, status, deadline, payload, next_batch_no)
+                VALUES (?, 'CAMPAIGN', 'MARKETING', 'ACTIVE', ?, '{}', 1)
+                """, planId, java.sql.Timestamp.from(clock.instant().plus(6, ChronoUnit.HOURS)));
+
+        progressor.tick(Map.of(FanoutLane.FANOUT, new LaneBudget(0, PLENTY), FanoutLane.CAMPAIGN,
+                new LaneBudget(5, PLENTY)));
+
+        assertThat(publisher.drain()).extracting(BatchMessage::fromUserId, BatchMessage::toUserId).containsExactly(
+                org.assertj.core.groups.Tuple.tuple(FanoutFixtures.MIN_UUID, user(base, 4)),
+                org.assertj.core.groups.Tuple.tuple(user(base, 4), null));
     }
 
     private void dispatch(UUID planId, int batchNo) {

@@ -112,4 +112,21 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
                 .map(r -> new CompletedPlan((UUID) r[0], (Boolean) r[1], ((Number) r[2]).intValue()))
                 .toList();
     }
+
+    @Override
+    public long countAudience(FanoutLane lane, UUID audienceRef) {
+        return switch (lane) {
+            case FANOUT -> planJpaRepository.countLiveAudience(audienceRef);
+            case CAMPAIGN -> planJpaRepository.countMarketingAudience();
+        };
+    }
+
+    @Override
+    public Optional<UUID> nextBoundary(FanoutLane lane, UUID audienceRef, UUID fromUserId, int size) {
+        List<UUID> next = switch (lane) {
+            case FANOUT -> planJpaRepository.nextLiveBoundary(audienceRef, fromUserId, size);
+            case CAMPAIGN -> planJpaRepository.nextMarketingBoundary(fromUserId, size);
+        };
+        return next.stream().findFirst();
+    }
 }

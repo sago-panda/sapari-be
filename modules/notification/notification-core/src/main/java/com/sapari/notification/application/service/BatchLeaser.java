@@ -40,7 +40,7 @@ public class BatchLeaser {
         }
         int batchNo = slot.get().batchNo();
         UUID from = slot.get().previousTo() == null ? LivePlanService.FIRST_USER : slot.get().previousTo();
-        UUID to = planRepository.nextLiveBoundary(plan.audienceRef(), from, properties.batchSize()).orElse(null);
+        UUID to = planRepository.nextBoundary(plan.lane(), plan.audienceRef(), from, properties.batchSize()).orElse(null);
         planRepository.insertLeasedBatch(plan.planId(), batchNo, from, to, now.plus(properties.lease()),
                 to == null ? null : batchNo + 1);
         return Optional.of(new LeasedBatch(batchNo, 1, from, to, null));

@@ -131,4 +131,24 @@ public interface FanoutPlanJpaRepository extends JpaRepository<FanoutPlanEntity,
                        WHERE b.plan_id = p.plan_id AND b.status <> 'DISPATCHED')
             """)
     List<Object[]> completePlans(@Param("now") Instant now);
+
+    @Query(nativeQuery = true, value = """
+            SELECT count(*) FROM notification_schema.live_audiences
+            WHERE room_id = :roomId AND unsubscribed_at IS NULL
+            """)
+    long countLiveAudience(@Param("roomId") UUID roomId);
+
+    /** 마케팅을 끄면 동의 시각을 비우므로(설정 서비스) 동의 시각이 있는 행이 곧 동의자다. */
+    @Query(nativeQuery = true, value = """
+            SELECT count(*) FROM notification_schema.notification_settings WHERE marketing_consented_at IS NOT NULL
+            """)
+    long countMarketingAudience();
+
+    @Query(nativeQuery = true, value = """
+            SELECT user_id FROM notification_schema.notification_settings
+            WHERE marketing_consented_at IS NOT NULL AND user_id >= :fromUserId
+            ORDER BY user_id
+            OFFSET :size LIMIT 1
+            """)
+    List<UUID> nextMarketingBoundary(@Param("fromUserId") UUID fromUserId, @Param("size") int size);
 }
