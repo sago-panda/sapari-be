@@ -1,5 +1,6 @@
 package com.sapari.notification.domain.repository;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -56,13 +57,19 @@ public interface FanoutPlanRepository {
     /** ACTIVE 이고 마감 전인 계획. PREPARED 는 넣지 않는다 — 묶음이 PENDING 이어도 방이 아직 시작 전이다. */
     List<ActivePlan> findActivePlans(Instant now);
 
-    /** 꺼낼 수 있는 묶음 번호(PENDING, 또는 리스가 끝난 PUBLISHED)를 번호 순으로 limit 개. */
-    List<Integer> findPickableBatchNos(UUID planId, Instant now, int limit);
+    /**
+     * 꺼낼 수 있는 묶음 번호(PENDING, 또는 리스가 끝난 PUBLISHED)를 번호 순으로 limit 개. 리스 조건은 빼면 안 된다 —
+     * 리스 중이거나 펼친 묶음은 낮은 번호에 쌓이므로 LIMIT 이 그것으로 차서 아무것도 꺼내지 못한다.
+     */
+    List<Integer> findPickableBatchNos(UUID planId, int limit);
 
     /**
      * 조건부로 리스를 잡는다 — 그 사이 다른 리더가 먼저 잡았으면 비어 있다. 잡으면 attempt 를 올린다.
+     *
+     * <p>리스 시각은 DB 시계(now())다. 진행기가 쓰고 펼치는 쪽이 늘리고 진행기가 다시 비교하는 값이라, 쓰는 주체가
+     * 여럿이어도 시계는 하나여야 한다.
      */
-    Optional<LeasedBatch> lease(UUID planId, int batchNo, Instant now, Instant leaseUntil);
+    Optional<LeasedBatch> lease(UUID planId, int batchNo, Duration lease);
 
     /**
      * 미리 만들지 않은 계획의 다음 묶음을 만들 차례를 잡는다 — 계획 행을 FOR UPDATE 로 잠그고 next_batch_no 와
@@ -71,7 +78,7 @@ public interface FanoutPlanRepository {
     Optional<NextBatchSlot> lockNextBatchSlot(UUID planId);
 
     /** 리스를 잡은 상태(PUBLISHED, attempt 1)로 묶음을 쓰고 계획의 next_batch_no 를 고친다(null = 다 만들었다). */
-    void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Instant leaseUntil,
+    void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Duration lease,
                            Integer nextBatchNo);
 
     /**

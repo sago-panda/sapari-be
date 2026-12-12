@@ -46,3 +46,9 @@ CREATE TABLE notification_schema.fanout_batches (
 -- 진행기가 꺼낼 묶음(PENDING, 리스가 끝난 PUBLISHED)과 DONE 판정이 끝나지 않은 묶음만 본다.
 CREATE INDEX ix_fanout_batches_open
     ON notification_schema.fanout_batches (plan_id, batch_no) WHERE status <> 'DISPATCHED';
+
+-- 캠페인 계획의 대상(마케팅 동의자)을 user_id 순으로 나누고 센다. live_audiences 의 ix_live_audiences_active 와
+-- 같은 일이다 — 없으면 경계 하나가 user_id 유니크 인덱스로 순서를 받으며 비동의자 힙까지 찍는다
+-- (설정 30만 행 · 동의 10% 표본에서 12,040 vs 7 buffers).
+CREATE INDEX ix_notification_settings_marketing
+    ON notification_schema.notification_settings (user_id) WHERE marketing_consented_at IS NOT NULL;

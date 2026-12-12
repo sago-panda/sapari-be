@@ -2,6 +2,7 @@ package com.sapari.notification.infrastructure.persistence.repository;
 
 import lombok.RequiredArgsConstructor;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Optional;
@@ -76,16 +77,20 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
     }
 
     @Override
-    public List<Integer> findPickableBatchNos(UUID planId, Instant now, int limit) {
-        return planJpaRepository.findPickableBatchNos(planId, now, limit);
+    public List<Integer> findPickableBatchNos(UUID planId, int limit) {
+        return planJpaRepository.findPickableBatchNos(planId, limit);
     }
 
     @Override
-    public Optional<LeasedBatch> lease(UUID planId, int batchNo, Instant now, Instant leaseUntil) {
-        return planJpaRepository.lease(planId, batchNo, now, leaseUntil).stream()
+    public Optional<LeasedBatch> lease(UUID planId, int batchNo, Duration lease) {
+        return planJpaRepository.lease(planId, batchNo, seconds(lease)).stream()
                 .map(r -> new LeasedBatch(((Number) r[0]).intValue(), ((Number) r[1]).intValue(), (UUID) r[2],
                         (UUID) r[3], (UUID) r[4]))
                 .findFirst();
+    }
+
+    private static double seconds(Duration duration) {
+        return duration.toMillis() / 1000.0;
     }
 
     private static Instant toInstant(Object value) {
@@ -100,9 +105,9 @@ public class FanoutPlanRepositoryImpl implements FanoutPlanRepository {
     }
 
     @Override
-    public void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Instant leaseUntil,
+    public void insertLeasedBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId, Duration lease,
                                   Integer nextBatchNo) {
-        planJpaRepository.insertLeasedBatch(planId, batchNo, fromUserId, toUserId, leaseUntil);
+        planJpaRepository.insertLeasedBatch(planId, batchNo, fromUserId, toUserId, seconds(lease));
         planJpaRepository.updateNextBatchNo(planId, nextBatchNo);
     }
 

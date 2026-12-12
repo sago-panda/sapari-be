@@ -124,18 +124,25 @@ class PlanProgressorTest extends AbstractNotificationPersistenceTest {
         assertThat(publisher.drain()).isEmpty();
     }
 
-    /** 리스 안에서는 다시 꺼내지 않는다. 리스가 끝나면(펼치는 쪽이 죽었다) 다시 꺼내고 attempt 를 올린다. */
+    /**
+     * 리스 안에서는 다시 꺼내지 않는다. 리스가 끝나면(펼치는 쪽이 죽었다) 다시 꺼내고 attempt 를 올린다. 리스는 DB
+     * 시계라 가짜 시계 대신 lease_until 을 DB now() 기준으로 직접 옮겨 잰다.
+     */
     @Test
     void 리스가_끝난_묶음만_다시_꺼낸다() {
         startedPlanWith(1);   // 묶음 1개
         progressor.tick(budget(5));
         assertThat(publisher.drain()).extracting(BatchMessage::attempt).containsExactly(1);
 
-        clock.advance(Duration.ofSeconds(29));
+        assertThat(jdbc.queryForObject("""
+                SELECT extract(epoch FROM lease_until - now()) FROM notification_schema.fanout_batches
+                """, Double.class)).isBetween(25.0, 30.0);
+
+        setLeaseFromDbNow("1 second");
         progressor.tick(budget(5));
         assertThat(publisher.drain()).isEmpty();
 
-        clock.advance(Duration.ofSeconds(2));
+        setLeaseFromDbNow("-1 millisecond");
         progressor.tick(budget(5));
         assertThat(publisher.drain()).extracting(BatchMessage::attempt).containsExactly(2);
     }
@@ -225,8 +232,11 @@ class PlanProgressorTest extends AbstractNotificationPersistenceTest {
     void 같은_묶음의_리스는_먼저_잡은_쪽만_얻는다() {
         UUID planId = startedPlanWith(1);
 
-        assertThat(leaser.lease(planId, 1, clock.instant())).isPresent();
-        assertThat(leaser.lease(planId, 1, clock.instant())).isEmpty();
+        assertThat(leaser.lease(planId, 1)).isPresent();
+        assertThat(leaser.lease(planId, 1)).isEmpty();
+
+        setLeaseFromDbNow("1 second");   // 후보 조회를 거치지 않고 리스 UPDATE 자신의 조건을 잰다
+        assertThat(leaser.lease(planId, 1)).isEmpty();
     }
 
     /**
@@ -347,6 +357,47 @@ class PlanProgressorTest extends AbstractNotificationPersistenceTest {
         assertThat(publisher.drain()).extracting(BatchMessage::fromUserId, BatchMessage::toUserId).containsExactly(
                 org.assertj.core.groups.Tuple.tuple(FanoutFixtures.MIN_UUID, user(base, 4)),
                 org.assertj.core.groups.Tuple.tuple(user(base, 4), null));
+    }
+
+    /**
+     * 묶음 수가 예산보다 많으면 회차마다 다음 번호로 넘어간다. 리스 중인 묶음은 낮은 번호에 쌓이므로, 후보 조회가
+     * 그것을 거르지 않으면 LIMIT 이 리스 중인 묶음으로 차서 리스가 끝날 때까지 아무것도 꺼내지 못한다.
+     */
+    @Test
+    void 묶음이_예산보다_많으면_회차마다_다음_번호로_넘어간다() {
+        startedPlanWith(10);   // 묶음 5개
+
+        List<List<Integer>> perTick = new java.util.ArrayList<>();
+        for (int tick = 1; tick <= 3; tick++) {
+            progressor.tick(budget(2));
+            perTick.add(publisher.drain().stream().map(BatchMessage::batchNo).toList());
+        }
+
+        assertThat(perTick).containsExactly(List.of(1, 2), List.of(3, 4), List.of(5));
+    }
+
+    /**
+     * 진행 중에도 명단이 는다(시작 뒤 신청). 대상 수를 처음 센 값으로 계속 쓰면 끝낼 수 있다고 낙관한다 — 다시 세는
+     * 주기가 지나면 늘어난 명단으로 판정한다. 몫 0.02: 30명은 1,800초에 36 까지라 끝낼 수 있고, 40명이 되면
+     * 1,739초에 34.8 까지라 못 끝낸다.
+     */
+    @Test
+    void 대상_수는_주기마다_다시_센다() {
+        startedPlanWith(30);
+        Map<FanoutLane, LaneBudget> judgeOnly = Map.of(FanoutLane.FANOUT, new LaneBudget(0, 0.02),
+                FanoutLane.CAMPAIGN, new LaneBudget(0, 0));
+        assertThat(progressor.tick(judgeOnly).lanes().get(FanoutLane.FANOUT).infeasiblePlans()).isZero();
+
+        for (int n = 31; n <= 40; n++) {
+            fixtures.subscribe(room, user(room, n), null);
+        }
+        clock.advance(PlanProgressor.AUDIENCE_RECOUNT.plusSeconds(1));
+
+        assertThat(progressor.tick(judgeOnly).lanes().get(FanoutLane.FANOUT).infeasiblePlans()).isEqualTo(1);
+    }
+
+    private void setLeaseFromDbNow(String offset) {
+        jdbc.update("UPDATE notification_schema.fanout_batches SET lease_until = now() + CAST(? AS interval)", offset);
     }
 
     private void dispatch(UUID planId, int batchNo) {

@@ -36,13 +36,16 @@ public class PlanProgressor {
     /** 적립이 부동소수 합으로 1 에 조금 못 미치는 것을 1 로 본다(0.2 다섯 번). */
     private static final double EPSILON = 1e-9;
 
+    /** 대상 수를 다시 세는 주기. 자리값 — 100만 명 방이면 부분 인덱스 1백만 항목을 훑는 비용이다(재지 않았다). */
+    static final Duration AUDIENCE_RECOUNT = Duration.ofSeconds(60);
+
     private final FanoutPlanRepository planRepository;
     private final BatchLeaser leaser;
     private final FanoutBatchPublisher publisher;
     private final TimeProvider timeProvider;
     private final FanoutProperties properties;
 
-    private final Map<UUID, Long> audienceCounts = new HashMap<>();
+    private final Map<UUID, AudienceCount> audienceCounts = new HashMap<>();
     private final Map<FanoutLane, Double> minShareCredit = new EnumMap<>(FanoutLane.class);
     private final Map<FanoutLane, Integer> roundRobinCursor = new EnumMap<>(FanoutLane.class);
 
@@ -87,7 +90,7 @@ public class PlanProgressor {
         double queued = 0;
         double demand = 0;
         for (ActivePlan plan : plans) {
-            double remaining = remainingDevices(plan);
+            double remaining = remainingDevices(plan, now);
             double seconds = Duration.between(now, plan.deadline()).toMillis() / 1000.0;
             if (queued + remaining <= budget.devicesPerSecond() * seconds) {
                 feasible.add(plan);
@@ -99,17 +102,17 @@ public class PlanProgressor {
         }
 
         int left = budget.batches();
-        left -= spendMinShare(lane, feasible, left, now);
+        left -= spendMinShare(lane, feasible, left);
         for (ActivePlan plan : feasible) {
-            left -= left == 0 ? 0 : publishFrom(plan, left, now);
+            left -= left == 0 ? 0 : publishFrom(plan, left);
         }
         for (ActivePlan plan : infeasible) {
-            left -= left == 0 ? 0 : publishFrom(plan, left, now);
+            left -= left == 0 ? 0 : publishFrom(plan, left);
         }
         return new TickReport.LaneReport(budget.batches() - left, demand, infeasible.size());
     }
 
-    private int spendMinShare(FanoutLane lane, List<ActivePlan> feasible, int budget, Instant now) {
+    private int spendMinShare(FanoutLane lane, List<ActivePlan> feasible, int budget) {
         double credit = minShareCredit.getOrDefault(lane, 0.0) + budget * properties.minShare();
         List<ActivePlan> others = feasible.size() > 1 ? feasible.subList(1, feasible.size()) : List.of();
         if (others.isEmpty()) {
@@ -122,7 +125,7 @@ public class PlanProgressor {
         while (credit + EPSILON >= 1 && spent < budget && misses < others.size()) {
             ActivePlan plan = others.get(cursor % others.size());
             cursor++;
-            int published = publishFrom(plan, 1, now);
+            int published = publishFrom(plan, 1);
             if (published == 0) {
                 misses++;
                 continue;
@@ -136,26 +139,33 @@ public class PlanProgressor {
         return spent;
     }
 
-    /** 남은 기기 수 추정. 펼친 묶음은 묶음 크기만큼 뺀다 — 진행 중인 조각은 빼지 않아 많게 본다. */
-    private double remainingDevices(ActivePlan plan) {
-        long audience = audienceCounts.computeIfAbsent(plan.planId(),
-                id -> planRepository.countAudience(plan.lane(), plan.audienceRef()));
-        long left = Math.max(0, audience - (long) plan.dispatchedBatches() * properties.batchSize());
+    /**
+     * 남은 기기 수 추정. 펼친 묶음은 묶음 크기만큼 뺀다 — 진행 중인 조각은 빼지 않아 많게 본다. 대상 수는
+     * {@link #AUDIENCE_RECOUNT} 마다 다시 센다 — 진행 중에도 명단이 늘어(시작 뒤 신청) 처음 센 수를 계속 쓰면 남은 양을
+     * 적게 보고 "끝낼 수 있다" 가 낙관적으로 나온다.
+     */
+    private double remainingDevices(ActivePlan plan, Instant now) {
+        AudienceCount cached = audienceCounts.get(plan.planId());
+        if (cached == null || !now.isBefore(cached.countedAt().plus(AUDIENCE_RECOUNT))) {
+            cached = new AudienceCount(planRepository.countAudience(plan.lane(), plan.audienceRef()), now);
+            audienceCounts.put(plan.planId(), cached);
+        }
+        long left = Math.max(0, cached.count() - (long) plan.dispatchedBatches() * properties.batchSize());
         return left * properties.devicesPerUser();
     }
 
     /** 먼저 이미 있는 묶음(PENDING · 리스가 끝난 것)을, 그다음 미리 만들지 않은 계획이면 새 묶음을 꺼낸다. */
-    private int publishFrom(ActivePlan plan, int limit, Instant now) {
+    private int publishFrom(ActivePlan plan, int limit) {
         int published = 0;
-        for (int batchNo : planRepository.findPickableBatchNos(plan.planId(), now, limit)) {
-            LeasedBatch batch = leaser.lease(plan.planId(), batchNo, now).orElse(null);
+        for (int batchNo : planRepository.findPickableBatchNos(plan.planId(), limit)) {
+            LeasedBatch batch = leaser.lease(plan.planId(), batchNo).orElse(null);
             if (batch != null) {
                 publish(plan, batch);
                 published++;
             }
         }
         while (published < limit && plan.nextBatchNo() != null) {
-            LeasedBatch batch = leaser.createNext(plan, now).orElse(null);
+            LeasedBatch batch = leaser.createNext(plan).orElse(null);
             if (batch == null) {
                 break;
             }
@@ -172,5 +182,8 @@ public class PlanProgressor {
         publisher.publish(new BatchMessage(plan.planId(), batch.batchNo(), batch.attempt(), plan.lane(), plan.type(),
                 plan.audienceRef(), batch.fromUserId(), batch.toUserId(), batch.progressUserId(), plan.deadline(),
                 plan.payload()));
+    }
+
+    private record AudienceCount(long count, Instant countedAt) {
     }
 }

@@ -73,22 +73,22 @@ public interface FanoutPlanJpaRepository extends JpaRepository<FanoutPlanEntity,
     @Query(nativeQuery = true, value = """
             SELECT batch_no FROM notification_schema.fanout_batches
             WHERE plan_id = :planId
-              AND (status = 'PENDING' OR (status = 'PUBLISHED' AND lease_until < :now))
+              AND (status = 'PENDING' OR (status = 'PUBLISHED' AND lease_until < now()))
             ORDER BY batch_no
             LIMIT :limit
             """)
-    List<Integer> findPickableBatchNos(@Param("planId") UUID planId, @Param("now") Instant now,
-                                       @Param("limit") int limit);
+    List<Integer> findPickableBatchNos(@Param("planId") UUID planId, @Param("limit") int limit);
 
     @Query(nativeQuery = true, value = """
             UPDATE notification_schema.fanout_batches
-            SET status = 'PUBLISHED', lease_until = :leaseUntil, attempt = attempt + 1
+            SET status = 'PUBLISHED', lease_until = now() + make_interval(secs => :leaseSeconds),
+                attempt = attempt + 1
             WHERE plan_id = :planId AND batch_no = :batchNo
-              AND (status = 'PENDING' OR (status = 'PUBLISHED' AND lease_until < :now))
+              AND (status = 'PENDING' OR (status = 'PUBLISHED' AND lease_until < now()))
             RETURNING batch_no, attempt, from_user_id, to_user_id, progress_user_id
             """)
-    List<Object[]> lease(@Param("planId") UUID planId, @Param("batchNo") int batchNo, @Param("now") Instant now,
-                         @Param("leaseUntil") Instant leaseUntil);
+    List<Object[]> lease(@Param("planId") UUID planId, @Param("batchNo") int batchNo,
+                         @Param("leaseSeconds") double leaseSeconds);
 
     /** 펜싱이 없어 리더 둘이 겹칠 수 있다 — 계획 행을 잠가 두 리더가 같은 커서로 경계를 다시 세지 않게 한다. */
     @Query(nativeQuery = true, value = """
@@ -105,11 +105,12 @@ public interface FanoutPlanJpaRepository extends JpaRepository<FanoutPlanEntity,
     @Query(nativeQuery = true, value = """
             INSERT INTO notification_schema.fanout_batches
                 (plan_id, batch_no, from_user_id, to_user_id, status, lease_until, attempt)
-            VALUES (:planId, :batchNo, :fromUserId, :toUserId, 'PUBLISHED', :leaseUntil, 1)
+            VALUES (:planId, :batchNo, :fromUserId, :toUserId, 'PUBLISHED',
+                    now() + make_interval(secs => :leaseSeconds), 1)
             """)
     int insertLeasedBatch(@Param("planId") UUID planId, @Param("batchNo") int batchNo,
                           @Param("fromUserId") UUID fromUserId, @Param("toUserId") UUID toUserId,
-                          @Param("leaseUntil") Instant leaseUntil);
+                          @Param("leaseSeconds") double leaseSeconds);
 
     @Modifying
     @Query(nativeQuery = true, value = """
