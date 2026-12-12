@@ -1,0 +1,21 @@
+package com.sapari.notification.domain.repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+import com.sapari.notification.domain.model.NewFanoutPlan;
+
+public interface FanoutPlanRepository {
+
+    /** 계획 행을 쓴다. 같은 plan_id 가 있으면 쓰지 않고 false — 커밋 안 된 같은 행이 있으면 그 끝을 기다린다. */
+    boolean insertPlanIfAbsent(NewFanoutPlan plan);
+
+    /** 묶음 하나를 쓴다. 같은 (plan_id, batch_no) 가 있으면 실패한다 — 겹친 준비가 남긴 구간을 덮지 않게. */
+    void insertPendingBatch(UUID planId, int batchNo, UUID fromUserId, UUID toUserId);
+
+    /**
+     * 그 방의 구독 중인 사용자를 user_id 순으로 볼 때 {@code fromUserId} 이상에서 {@code size} 명을 건너뛴 다음
+     * 사용자 — 크기 {@code size} 인 구간 [from, 그 사용자) 의 끝. 남은 사람이 size 명 이하면 비어 있다.
+     */
+    Optional<UUID> nextLiveBoundary(UUID roomId, UUID fromUserId, int size);
+}

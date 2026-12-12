@@ -1,0 +1,47 @@
+package com.sapari.notification.infrastructure.persistence.repository;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
+
+import com.sapari.notification.infrastructure.persistence.entity.FanoutPlanEntity;
+
+public interface FanoutPlanJpaRepository extends JpaRepository<FanoutPlanEntity, UUID> {
+
+    /** 0행이면 같은 plan_id 가 이미 있다. 커밋 안 된 같은 행이 있으면 그 트랜잭션이 끝날 때까지 기다린다. */
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification_schema.fanout_plans
+                (plan_id, lane, type, audience_ref, status, deadline, payload, next_batch_no)
+            VALUES (:planId, :lane, :type, :audienceRef, :status, :deadline, CAST(:payload AS jsonb), :nextBatchNo)
+            ON CONFLICT (plan_id) DO NOTHING
+            RETURNING plan_id
+            """)
+    List<UUID> insertIfAbsent(@Param("planId") UUID planId, @Param("lane") String lane, @Param("type") String type,
+                              @Param("audienceRef") UUID audienceRef, @Param("status") String status,
+                              @Param("deadline") Instant deadline, @Param("payload") String payload,
+                              @Param("nextBatchNo") Integer nextBatchNo);
+
+    /** 부분 인덱스 ix_live_audiences_active (room_id, user_id) WHERE unsubscribed_at IS NULL 을 따라 읽는다. */
+    @Query(nativeQuery = true, value = """
+            SELECT user_id FROM notification_schema.live_audiences
+            WHERE room_id = :roomId AND unsubscribed_at IS NULL AND user_id >= :fromUserId
+            ORDER BY user_id
+            OFFSET :size LIMIT 1
+            """)
+    List<UUID> nextLiveBoundary(@Param("roomId") UUID roomId, @Param("fromUserId") UUID fromUserId,
+                                @Param("size") int size);
+
+    /** 평범한 INSERT 다 — ON CONFLICT 를 붙이지 않는다(I16: 겹친 준비가 서로 다른 경계로 구간을 덮어 틈을 만든다). */
+    @Modifying
+    @Query(nativeQuery = true, value = """
+            INSERT INTO notification_schema.fanout_batches (plan_id, batch_no, from_user_id, to_user_id, status)
+            VALUES (:planId, :batchNo, :fromUserId, :toUserId, 'PENDING')
+            """)
+    int insertPendingBatch(@Param("planId") UUID planId, @Param("batchNo") int batchNo,
+                           @Param("fromUserId") UUID fromUserId, @Param("toUserId") UUID toUserId);
+}
