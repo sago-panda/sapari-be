@@ -9,6 +9,8 @@ import com.sapari.product.domain.exception.ProductConcurrentModificationExceptio
 import com.sapari.product.domain.model.product.Product;
 import com.sapari.product.domain.model.product.ProductOptionConfigModel;
 import com.sapari.product.domain.model.product.ProductOptionTypeModel;
+import com.sapari.product.domain.model.product.ProductCard;
+import com.sapari.product.domain.model.product.ProductListQuery;
 import com.sapari.product.domain.model.product.ProductSummary;
 import com.sapari.product.domain.repository.product.ProductRepository;
 import com.sapari.product.infrastructure.persistence.mapper.product.ProductMapper;
@@ -125,6 +127,11 @@ public class ProductRepositoryImpl implements ProductRepository {
                                                                  int limit) {
         // 복잡 프로젝션 조회는 QueryDSL 전용 어댑터에 위임
         return queryDslRepository.findActiveSellerProductSummaries(sellerId, afterCreatedAt, afterId, limit);
+    }
+
+    @Override
+    public List<ProductCard> findOnSaleCards(ProductListQuery query) {
+        return queryDslRepository.findOnSaleCards(query);
     }
 
     /**

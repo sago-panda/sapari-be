@@ -4,6 +4,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.then;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -32,7 +33,13 @@ import com.sapari.common.securityjwt.store.SessionRevocationChecker;
 import com.sapari.common.web.config.CommonWebMvcConfig;
 import com.sapari.common.web.exception.GlobalExceptionHandler;
 import com.sapari.global.time.TimeProvider;
+import com.sapari.common.page.CursorPage;
+import com.sapari.product.command.GetOnSaleProductsCommand;
 import com.sapari.product.command.GetProductDetailCommand;
+import com.sapari.product.command.ProductSort;
+import com.sapari.product.port.GetOnSaleProductsUseCase;
+import com.sapari.product.view.ProductCardView;
+import java.util.List;
 import com.sapari.product.domain.exception.ProductNotFoundException;
 import com.sapari.product.port.GetProductDetailUseCase;
 import com.sapari.product.view.ProductDetailView;
@@ -79,6 +86,9 @@ class ProductControllerTest {
     @MockitoBean
     private GetProductDetailUseCase getProductDetailUseCase;
 
+    @MockitoBean
+    private GetOnSaleProductsUseCase getOnSaleProductsUseCase;
+
     /**
      * 인증 없이 조회하면 200 + 성공 봉투로 유스케이스 결과를 그대로 담고, 경로의 productId로 조회한다.
      *
@@ -122,6 +132,65 @@ class ProductControllerTest {
                 .andExpect(jsonPath("$.data").isEmpty())
                 .andExpect(jsonPath("$.error.code").value("PRODUCT-001"))
                 .andExpect(jsonPath("$.error.message").value("상품을 찾을 수 없습니다."));
+    }
+
+    /**
+     * 목록은 인증 없이 200 + 성공 봉투(커서 페이지)이고, 쿼리 파라미터를 그대로 명령으로 넘긴다.
+     *
+     * @throws Exception MockMvc 수행 실패 시
+     */
+    @Test
+    @DisplayName("목록: 인증 없이 200 + 커서 페이지 봉투, 쿼리 파라미터를 명령으로 넘긴다")
+    void listOkWithEnvelope() throws Exception {
+        ProductCardView soldOut = new ProductCardView(PRODUCT_ID, PRODUCT_ID, "베이직 티셔츠", 19_000, null, false,
+                null, 0, null);
+        given(getOnSaleProductsUseCase.get(any()))
+                .willReturn(new CursorPage<>(List.of(soldOut), "next-cursor", true));
+
+        mockMvc.perform(get("/api/v1/products")
+                        .param("categoryId", "10")
+                        .param("sort", "PRICE_ASC")
+                        .param("cursor", "prev-cursor")
+                        .param("size", "20"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.content[0].productId").value(PRODUCT_ID.toString()))
+                .andExpect(jsonPath("$.data.content[0].basePrice").value(19_000))
+                .andExpect(jsonPath("$.data.content[0].hasStock").value(false))
+                .andExpect(jsonPath("$.data.nextCursor").value("next-cursor"))
+                .andExpect(jsonPath("$.data.hasNext").value(true));
+
+        then(getOnSaleProductsUseCase).should()
+                .get(new GetOnSaleProductsCommand(10L, ProductSort.PRICE_ASC, "prev-cursor", 20));
+    }
+
+    /**
+     * 정의되지 않은 정렬 값은 유스케이스에 닿기 전에 400 fail 봉투다.
+     *
+     * @throws Exception MockMvc 수행 실패 시
+     */
+    @Test
+    @DisplayName("목록: 정의되지 않은 sort 는 400 fail 봉투이고 유스케이스를 부르지 않는다")
+    void listUnknownSortIsBadRequest() throws Exception {
+        mockMvc.perform(get("/api/v1/products").param("sort", "POPULAR"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.success").value(false));
+
+        then(getOnSaleProductsUseCase).shouldHaveNoInteractions();
+    }
+
+    /**
+     * 목록 경로를 공개해도 쓰기 메서드와 더 깊은 하위 경로는 공개되지 않는다.
+     *
+     * @throws Exception MockMvc 수행 실패 시
+     */
+    @Test
+    @DisplayName("목록 공개는 GET /api/v1/products 하나뿐 — POST 와 두 단계 하위 경로는 401")
+    void listPublicOnlyForGet() throws Exception {
+        mockMvc.perform(post("/api/v1/products"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/products/{id}/internal", PRODUCT_ID))
+                .andExpect(status().isUnauthorized());
     }
 
     @TestConfiguration(proxyBeanMethods = false)

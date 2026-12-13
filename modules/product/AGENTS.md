@@ -8,7 +8,7 @@ ranking/search-log, outbox. Internal layout + dependency rules: `modules/AGENTS.
 - 🚧 **Seller product CRUD works** (epic SPR-56): create / detail / seller list / info update / option
   replace (+ surcharge·exclusion rules, per-combination overrides, SPR-108) / combination price·stock /
   sale status / soft delete, bulk create from xlsx (SPR-150, parsing lives in `apps/product-app/bulk`).
-  Public reads: product detail, active category tree (SPR-237, `GetCategoryTreeService`).
+  Public reads: product detail, active category tree (SPR-237, `GetCategoryTreeService`), on-sale product list with subcategories and sold-out last on price sorts (SPR-238, `GetOnSaleProductsService`).
   Not yet: images (SPR-107), admin review, search indexing. Wired by `apps/product-app`.
 
 ## Schema is the real asset
@@ -102,6 +102,9 @@ pre-built slices had no caller and were removed. Build each slice together with 
 - Immutable domain record + MapStruct entity↔record (`infrastructure/persistence/mapper`); time via
   `TimeProvider`; throw a `ProductException` (→ `ProductErrorCode`, `PRODUCT-0xx`) from services — never
   raw runtime exceptions. (See `modules/AGENTS.md` / root `AGENTS.md`.)
+- Accepted risk: the buyer list's price sorts key on `min_price`, a cache other transactions refresh, so a
+  product whose price changes between page requests can repeat or be skipped — clients de-duplicate by
+  `productId` (`ProductQueryDslRepository.findOnSaleCards`).
 
 ## Tests
 
