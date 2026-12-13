@@ -30,7 +30,7 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
  * 상품 앱 시큐리티 설정. 두 개의 stateless JWT 필터 체인으로 구성한다.
  *
  * <p>판매자 상품 관리 경로({@code /api/v1/seller/**})는 {@code ROLE_SELLER}를 요구하고,
- * 구매자 공개 조회({@code GET /api/v1/products/*})와 문서 경로만 허용하며 그 외는 기본 거부한다.
+ * 구매자 공개 조회({@code GET /api/v1/products/*}, {@code GET /api/v1/categories})와 문서 경로만 허용하며 그 외는 기본 거부한다.
  * 인증 주체의 userId는 {@link CurrentUserId}로 컨트롤러에 주입된다.
  *
  * <p>로그인/토큰 발급은 이 앱의 책임이 아니므로(인증은 api-app이 담당) 비밀번호 인코더·OAuth2 설정은 두지 않는다.
@@ -50,11 +50,12 @@ public class SecurityConfig {
     };
 
     /**
-     * 구매자 공개 조회 경로 — GET만 허용한다. 단일 세그먼트({@code /api/v1/products/{id}})로 좁혀,
-     * 하위에 판매자/내부용 GET이 추가되더라도 자동 공개되지 않게 한다(필요한 공개 GET은 명시 추가).
+     * 구매자 공개 조회 경로 — GET만 허용한다. 상품은 단일 세그먼트({@code /api/v1/products/{id}}), 카테고리는 트리 경로
+     * 하나로 좁혀, 하위에 판매자/내부용 GET이 추가되더라도 자동 공개되지 않게 한다(필요한 공개 GET은 명시 추가).
      */
     private static final String[] PUBLIC_GET_MATCHERS = {
-            "/api/v1/products/*"
+            "/api/v1/products/*",
+            "/api/v1/categories"
     };
 
     /**
@@ -151,7 +152,7 @@ public class SecurityConfig {
     }
 
     /**
-     * 구매자 공개·문서 체인. 상품 공개 조회({@code GET /api/v1/products/**})와 Swagger만 허용하고, 그 외는 기본 거부한다.
+     * 구매자 공개·문서 체인. 상품·카테고리 공개 조회와 Swagger만 허용하고, 그 외는 기본 거부한다.
      *
      * <p>토큰이 있으면 필터가 인증을 채우지만(이후 확장 대비), 공개 경로라 인증을 강제하지 않는다.
      * 명시 허용 목록 밖 요청은 {@code denyAll}로 거부해, 향후 {@code /seller/**} 밖에 비-GET 엔드포인트가

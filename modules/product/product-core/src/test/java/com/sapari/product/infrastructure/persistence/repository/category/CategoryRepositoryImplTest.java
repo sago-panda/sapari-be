@@ -8,6 +8,7 @@ import com.sapari.product.support.AbstractRepositoryIntegrationTest;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import java.time.Instant;
+import java.util.List;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,23 @@ class CategoryRepositoryImplTest extends AbstractRepositoryIntegrationTest {
             assertThat(repository.findByParentId(parent.id())).extracting(Category::id)
                     .containsExactly(child.id());
             assertThat(repository.findByParentId(999_999L)).isEmpty();
+        }
+
+        @Test
+        @DisplayName("findAllActive는 비활성을 빼고 깊이 → 노출 순서 → id 순으로 반환한다")
+        void findAllActive_excludes_inactive_and_orders_by_depth_then_sort() {
+            Category rootB = repository.save(Category.create(null, "2", "패션", (short) 1, 2, true));
+            Category rootA = repository.save(Category.create(null, "1", "전자", (short) 1, 1, true));
+            Category hidden = repository.save(Category.create(null, "3", "숨김", (short) 1, 0, false));
+            Category child = repository.save(Category.create(rootA.id(), "1.4", "노트북", (short) 2, 0, true));
+            em.flush();
+            em.clear();
+            List<Long> created = List.of(rootB.id(), rootA.id(), hidden.id(), child.id());
+
+            assertThat(repository.findAllActive())
+                    .filteredOn(category -> created.contains(category.id()))
+                    .extracting(Category::id)
+                    .containsExactly(rootA.id(), rootB.id(), child.id());
         }
 
         @Test

@@ -45,4 +45,12 @@ public class CategoryRepositoryImpl implements CategoryRepository {
                 .map(categoryMapper::toDomain)
                 .toList();
     }
+
+    @Override
+    public List<Category> findAllActive() {
+        return categoryJpaRepository.findByIsActiveTrueOrderByDepthAscSortOrderAscIdAsc()
+                .stream()
+                .map(categoryMapper::toDomain)
+                .toList();
+    }
 }

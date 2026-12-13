@@ -8,6 +8,7 @@ ranking/search-log, outbox. Internal layout + dependency rules: `modules/AGENTS.
 - 🚧 **Seller product CRUD works** (epic SPR-56): create / detail / seller list / info update / option
   replace (+ surcharge·exclusion rules, per-combination overrides, SPR-108) / combination price·stock /
   sale status / soft delete, bulk create from xlsx (SPR-150, parsing lives in `apps/product-app/bulk`).
+  Public reads: product detail, active category tree (SPR-237, `GetCategoryTreeService`).
   Not yet: images (SPR-107), admin review, search indexing. Wired by `apps/product-app`.
 
 ## Schema is the real asset
