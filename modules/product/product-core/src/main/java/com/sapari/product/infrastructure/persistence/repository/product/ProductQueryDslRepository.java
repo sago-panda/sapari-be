@@ -1,13 +1,20 @@
 package com.sapari.product.infrastructure.persistence.repository.product;
 
 import com.querydsl.core.Tuple;
+import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.sapari.product.domain.model.product.ImageRole;
+import com.sapari.product.domain.model.product.ProductCard;
+import com.sapari.product.domain.model.product.ProductListOrder;
+import com.sapari.product.domain.model.product.ProductListPosition;
+import com.sapari.product.domain.model.product.ProductListQuery;
+import com.sapari.product.domain.model.product.ProductStatus;
 import com.sapari.product.domain.model.product.ProductSummary;
 import com.sapari.product.infrastructure.persistence.entity.product.QProductEntity;
 import com.sapari.product.infrastructure.persistence.entity.product.QProductImageEntity;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -82,6 +89,112 @@ public class ProductQueryDslRepository {
         }
         return product.createdAt.lt(afterCreatedAt)
                 .or(product.createdAt.eq(afterCreatedAt).and(product.id.lt(afterId)));
+    }
+
+    /**
+     * 구매자 목록용 판매 중·미삭제 상품 카드를 프로젝션으로 조회한다. 스칼라 조회 + 대표 이미지 배치 1쿼리.
+     *
+     * <p>keyset 조건은 정렬 첫 키의 범위 조건({@code <=}/{@code >=})을 AND 로 앞세워 부분 인덱스의 탐색 조건(Index Cond)이 되게 한다 —
+     * {@code a < x OR (a = x AND id < y)} 만 두면 PG 가 인덱스를 처음부터 읽으며 걸러 내 뒤 페이지일수록 느려진다.
+     * 가격순은 품절({@code min_price} NULL)이 OR 에 섞이면 같은 문제가 남아, 가격 구간과 품절 구간을 나눠 이어 조회한다.
+     */
+    public List<ProductCard> findOnSaleCards(ProductListQuery query) {
+        QProductEntity product = QProductEntity.productEntity;
+        List<Tuple> rows = switch (query.order()) {
+            case LATEST -> fetchCards(query, afterLatest(product, query.after()),
+                    new OrderSpecifier<?>[]{product.createdAt.desc(), product.id.desc()}, query.limit());
+            case PRICE_ASC, PRICE_DESC -> fetchByPrice(query);
+        };
+        if (rows.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, String> thumbnailByProduct = thumbnailKeysByProduct(
+                rows.stream().map(row -> row.get(product.id)).toList());
+        return rows.stream()
+                .map(row -> new ProductCard(
+                        row.get(product.id),
+                        row.get(product.sellerId),
+                        row.get(product.name),
+                        row.get(product.basePrice),
+                        row.get(product.minPrice),
+                        row.get(product.hasStock),
+                        row.get(product.reviewCount),
+                        row.get(product.avgRating),
+                        thumbnailByProduct.get(row.get(product.id)),
+                        row.get(product.createdAt)))
+                .toList();
+    }
+
+    /**
+     * 가격순 조회. 품절은 오름·내림 모두 맨 뒤라, 가격 구간을 먼저 읽고 모자란 만큼 품절 구간을 id 순으로 이어 읽는다.
+     * 위치가 이미 품절 구간이면 가격 구간은 건너뛴다. 정렬은 마이그레이션의 가격 부분 인덱스와 같은 방향·NULLS 위치다.
+     */
+    private List<Tuple> fetchByPrice(ProductListQuery query) {
+        QProductEntity product = QProductEntity.productEntity;
+        boolean asc = query.order() == ProductListOrder.PRICE_ASC;
+        ProductListPosition.Price after = query.after() instanceof ProductListPosition.Price price ? price : null;
+        List<Tuple> rows = new ArrayList<>();
+        if (after == null || after.minPrice() != null) {
+            OrderSpecifier<?>[] priced = asc
+                    ? new OrderSpecifier<?>[]{product.minPrice.asc().nullsLast(), product.id.asc()}
+                    : new OrderSpecifier<?>[]{product.minPrice.desc().nullsLast(), product.id.desc()};
+            rows.addAll(fetchCards(query, pricedAfter(product, asc, after), priced, query.limit()));
+        }
+        if (rows.size() < query.limit()) {
+            BooleanExpression soldOut = product.minPrice.isNull();
+            if (after != null && after.minPrice() == null) {
+                soldOut = soldOut.and(asc ? product.id.gt(after.id()) : product.id.lt(after.id()));
+            }
+            rows.addAll(fetchCards(query, soldOut,
+                    new OrderSpecifier<?>[]{asc ? product.id.asc() : product.id.desc()}, query.limit() - rows.size()));
+        }
+        return rows;
+    }
+
+    /**
+     * 판매 중·미삭제·카테고리 조건에 keyset 조건을 더해 카드 스칼라를 정렬 순서대로 최대 {@code limit}행 조회한다.
+     */
+    private List<Tuple> fetchCards(ProductListQuery query, BooleanExpression keyset, OrderSpecifier<?>[] orderBy,
+                                   int limit) {
+        QProductEntity product = QProductEntity.productEntity;
+        return queryFactory
+                .select(product.id, product.sellerId, product.name, product.basePrice, product.minPrice,
+                        product.hasStock, product.reviewCount, product.avgRating, product.createdAt)
+                .from(product)
+                .where(product.status.eq(ProductStatus.ON_SALE), product.deletedAt.isNull(),
+                        query.categoryIds() == null ? null : product.categoryId.in(query.categoryIds()),
+                        keyset)
+                .orderBy(orderBy)
+                .limit(limit)
+                .fetch();
+    }
+
+    /**
+     * 가격 구간의 keyset 조건. 첫 페이지면 가격 있는 상품 전체, 아니면 위치 가격을 경계로 범위를 먼저 자르고(탐색 조건) 같은 가격은 id 로 잇는다.
+     */
+    private static BooleanExpression pricedAfter(QProductEntity product, boolean asc, ProductListPosition.Price after) {
+        BooleanExpression priced = product.minPrice.isNotNull();
+        if (after == null) {
+            return priced;
+        }
+        int price = after.minPrice();
+        return asc
+                ? priced.and(product.minPrice.goe(price))
+                        .and(product.minPrice.gt(price).or(product.id.gt(after.id())))
+                : priced.and(product.minPrice.loe(price))
+                        .and(product.minPrice.lt(price).or(product.id.lt(after.id())));
+    }
+
+    /**
+     * 최신순 keyset 다음 위치 조건 — 정렬 {@code created_at DESC, id DESC}와 같은 두 키·같은 방향. 첫 페이지면 null.
+     * {@code created_at <= :c} 를 앞세워 인덱스 탐색 범위를 자른다.
+     */
+    private static BooleanExpression afterLatest(QProductEntity product, ProductListPosition after) {
+        if (!(after instanceof ProductListPosition.Latest latest)) {
+            return null;
+        }
+        return product.createdAt.loe(latest.createdAt())
+                .and(product.createdAt.lt(latest.createdAt()).or(product.id.lt(latest.id())));
     }
 
     /**

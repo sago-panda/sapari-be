@@ -3,6 +3,8 @@ package com.sapari.product.domain.repository.product;
 import com.sapari.product.domain.model.product.Product;
 import com.sapari.product.domain.model.product.ProductOptionConfigModel;
 import com.sapari.product.domain.model.product.ProductOptionTypeModel;
+import com.sapari.product.domain.model.product.ProductCard;
+import com.sapari.product.domain.model.product.ProductListQuery;
 import com.sapari.product.domain.model.product.ProductSummary;
 import java.time.Instant;
 import java.util.List;
@@ -85,4 +87,11 @@ public interface ProductRepository {
      * @return 정렬된 요약 목록(최대 limit개)
      */
     List<ProductSummary> findActiveSellerProductSummaries(UUID sellerId, Instant afterCreatedAt, UUID afterId, int limit);
+
+    /**
+     * 구매자 목록용 판매 중({@code ON_SALE})·미삭제 상품 카드를 조건의 정렬·위치부터 최대 {@code limit}개 조회한다.
+     * 정렬마다 id 로 동률을 깨 전순서를 만들므로, 마지막 행을 다음 위치로 넘기면 정렬키가 페이지 사이에 바뀌지 않는 한 빠짐·겹침 없이 이어 읽는다.
+     * 가격순 키 {@code min_price}는 다른 트랜잭션이 갱신하는 캐시라, 그 사이 가격이 바뀐 상품은 한 번 더 나오거나 빠질 수 있다(받아들인 위험).
+     */
+    List<ProductCard> findOnSaleCards(ProductListQuery query);
 }

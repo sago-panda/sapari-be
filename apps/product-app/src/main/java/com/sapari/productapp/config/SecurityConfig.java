@@ -50,10 +50,11 @@ public class SecurityConfig {
     };
 
     /**
-     * 구매자 공개 조회 경로 — GET만 허용한다. 상품은 단일 세그먼트({@code /api/v1/products/{id}}), 카테고리는 트리 경로
-     * 하나로 좁혀, 하위에 판매자/내부용 GET이 추가되더라도 자동 공개되지 않게 한다(필요한 공개 GET은 명시 추가).
+     * 구매자 공개 조회 경로 — GET만 허용한다. 상품은 목록({@code /api/v1/products})과 단일 세그먼트({@code /api/v1/products/{id}}),
+     * 카테고리는 트리 경로 하나로 좁혀, 하위에 판매자/내부용 GET이 추가되더라도 자동 공개되지 않게 한다(필요한 공개 GET은 명시 추가).
      */
     private static final String[] PUBLIC_GET_MATCHERS = {
+            "/api/v1/products",
             "/api/v1/products/*",
             "/api/v1/categories"
     };
