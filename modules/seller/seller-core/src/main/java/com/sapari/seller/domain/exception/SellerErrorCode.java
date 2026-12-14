@@ -31,7 +31,9 @@ public enum SellerErrorCode implements ErrorCode {
     EMAIL_VERIFICATION_ATTEMPTS_EXCEEDED(400, "SELLER-020", "인증번호 입력 횟수를 초과했습니다. 다시 요청해 주세요."),
     EMAIL_VERIFICATION_COOLDOWN(429, "SELLER-021", "인증번호 재요청은 잠시 후 가능합니다."),
     EMAIL_SEND_UNAVAILABLE(503, "SELLER-022", "인증번호 발송이 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
-    SIGNUP_VERIFICATION_UNAVAILABLE(503, "SELLER-023", "회원가입 인증 처리가 지연되고 있습니다. 잠시 후 다시 시도해 주세요.");
+    SIGNUP_VERIFICATION_UNAVAILABLE(503, "SELLER-023", "회원가입 인증 처리가 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
+    INVALID_SHIPPING_POLICY(400, "SELLER-024", "배송비 정책 유형과 금액이 맞지 않습니다."),
+    SHIPPING_POLICY_DEFAULT_CONFLICT(409, "SELLER-025", "기본 배송비 정책이 동시에 변경되었습니다. 다시 시도해 주세요.");
 
     private final int status;
     private final String code;

@@ -33,6 +33,7 @@ public class SwaggerConfig implements SwaggerConfigurer {
                                 "/api/v1/sellers/auth/**"
                         )
                 ),
+                new OpenApiDetails("seller",  "판매자 API", List.of("/api/v1/sellers/shipping-policies/**")),
                 new OpenApiDetails("product", "상품 API",  List.of("/api/v1/products/**")),
                 new OpenApiDetails("order",   "주문 API",  List.of("/api/v1/orders/**"))
         );

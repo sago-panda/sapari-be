@@ -120,6 +120,34 @@ class SecurityFailureResponseTest {
     }
 
     @Test
+    @DisplayName("미인증 사용자가 판매자 배송비 정책 API에 접근하면 401 ErrorResponse를 반환한다")
+    void unauthenticatedShippingPolicyRequestReturnsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/sellers/shipping-policies"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.status").value(401));
+        mockMvc.perform(post("/api/v1/sellers/shipping-policies")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.status").value(401));
+    }
+
+    @Test
+    @DisplayName("USER 권한 사용자가 판매자 배송비 정책 API에 접근하면 403 ErrorResponse를 반환한다")
+    void userRoleShippingPolicyRequestReturnsForbidden() throws Exception {
+        mockMvc.perform(get("/api/v1/sellers/shipping-policies")
+                        .with(user("019e6e30-ea61-7392-8123-1047154d4660").roles("USER")))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.status").value(403));
+        mockMvc.perform(post("/api/v1/sellers/shipping-policies")
+                        .with(user("019e6e30-ea61-7392-8123-1047154d4660").roles("USER"))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.status").value(403));
+    }
+
+    @Test
     @DisplayName("미인증 사용자가 고객 프로필 이미지 변경 API에 접근하면 401 ErrorResponse를 반환한다")
     void unauthenticatedCustomerProfileImageUpdateReturnsUnauthorizedErrorResponse() throws Exception {
         MockMultipartFile file = new MockMultipartFile(

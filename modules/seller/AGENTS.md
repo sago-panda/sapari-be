@@ -1,11 +1,14 @@
-# seller — local auth flow
+# seller — local auth flow · shipping policies
 
-Email + password authentication. Produces a **SELLER** `User` via `user-api`, and owns only the
-local password credential. Shared auth-area map + identity invariants: see `modules/user/AGENTS.md`.
+Email + password authentication. Produces a **SELLER** `User` via `user-api`, and owns the local
+password credential plus the seller's own tables (shipping policies). Shared auth-area map + identity
+invariants: see `modules/user/AGENTS.md`.
 
 ## Status
 
 - ✅ signup / login / logout / refresh / duplicate-check (email · phone · nickname).
+- ✅ shipping policies — list / create (SPR-239, `SellerShippingPolicyService`); update·deactivate (21.3) not built.
+  Ownership check when a product attaches a policy is SPR-168 (product side).
 - 🚧 seller profile / store / settlement — not built.
 
 ## Owns
@@ -14,7 +17,11 @@ local password credential. Shared auth-area map + identity invariants: see `modu
   `failedLoginCount`, `lockedAt`, `lastChangedAt`.
   Maps to `seller_schema.local_credentials` (DDL: `db/migration/seller/`; PK column `users_id`,
   no `created_at`/`updated_at` — doesn't extend `BaseEntity`).
-- user-core owns the `User`; seller owns **only** the local credential row.
+- user-core owns the `User`; seller owns the local credential row and the seller's own tables below.
+- **`ShippingPolicy`** (`seller_shipping_policies`, column↔field names in `ShippingPolicyMapper`).
+  The default policy is `is_default`, **not** `is_active` — V1's table comment says otherwise and is obsolete
+  (frozen file). One default per seller — partial unique index `uk_seller_shipping_policies_default`; a seller's
+  first policy is always the default (`SellerShippingPolicyService`).
 
 ## Conventions
 
@@ -41,7 +48,7 @@ enumeration; the nickname cooldown surfaces as `NICKNAME_CHANGE_RESTRICTED`.
 
 ## Security
 
-- **Posture: deny-by-default.** The seller chain (`/api/v1/sellers/auth/**`) ends in
+- **Posture: deny-by-default.** The seller chain (`/api/v1/sellers/**`) ends in
   `anyRequest().hasRole("SELLER")`; only `SELLER_PUBLIC_MATCHERS` (in `ApiSecurityConfig`) is public
   (signup, check-email/phone, check-nickname, login, token/reissue, logout). A new seller endpoint is
   **auto-protected**. Source of truth = `ApiSecurityConfig` — don't duplicate the list here.
