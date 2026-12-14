@@ -110,7 +110,7 @@ public class ApiSecurityConfig {
             JwtAccessDeniedHandler jwtAccessDeniedHandler
     ) throws Exception {
         return http
-                .securityMatcher("/api/v1/sellers/auth/**")
+                .securityMatcher("/api/v1/sellers/**")
                 .csrf(AbstractHttpConfigurer::disable)
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session ->
