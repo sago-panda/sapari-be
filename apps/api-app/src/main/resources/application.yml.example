@@ -113,6 +113,13 @@ customer:
     # 소셜 로그인 인가 요청 쿠키 암호화 키. 모든 Pod 같은 값. 생성: openssl rand -base64 32
     authorization-request-cookie:
       encryption-key: ${CUSTOMER_OAUTH2_AUTH_REQUEST_COOKIE_KEY:}   # REQUIRED, Base64 32바이트
+  # 배송지 수령인·연락처·주소 컬럼 암호화 키(AES-256-GCM). 생성: openssl rand -base64 32
+  # 교체: 새 id 를 keys 에 추가하고 active-key-id 를 옮긴다. 이전 키는 그 키로 쓴 행이 남아 있는 동안 지우지 않는다.
+  address:
+    encryption:
+      active-key-id: ${CUSTOMER_ADDRESS_ACTIVE_KEY_ID:v1}                 # REQUIRED, keys 에 있는 id
+      keys:
+        v1: ${CUSTOMER_ADDRESS_ENCRYPTION_KEY_V1:}                        # REQUIRED, Base64 32바이트
 
 seller:
   business-registration:
