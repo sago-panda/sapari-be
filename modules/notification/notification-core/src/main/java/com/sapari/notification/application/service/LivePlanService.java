@@ -83,7 +83,9 @@ public class LivePlanService implements LivePlanUseCase {
     }
 
     /**
-     * 문장은 많아야 다섯(UPDATE · 계획 INSERT · UPDATE · SOON 취소 · 브로드캐스트)이다.
+     * 문장은 이 메서드에서 많아야 다섯(UPDATE · 계획 INSERT · UPDATE · SOON 취소 · 브로드캐스트)이고, 소비자가 사본
+     * 갱신(버전 가드 UPDATE)을 같은 트랜잭션에 더하면 여섯이다 — 브로드캐스트를 쓰는 트랜잭션이라 "전체 읽음" δ_b 가
+     * 이 수에 기댄다(문장 수 상한 × statement_timeout + 여유). 문장을 더하면 그 상한을 같이 올린다.
      *
      * <p>PREPARED 를 찾는 UPDATE 는 아직 커밋 안 된 준비(트랜잭션 B)를 보지 못하고 기다리지도 않아 0행이다. 그래서
      * 0행을 "계획 없음" 으로 단정하지 않고 계획 행 INSERT(ON CONFLICT DO NOTHING)로 가른다. 그 INSERT 는 진행 중인
@@ -97,6 +99,10 @@ public class LivePlanService implements LivePlanUseCase {
      * <p>곧 시작 창 안에서 일찍 시작하면 SOON 계획이 아직 진행 중이다. 라이브 알림은 기기 교체 식별자를 같이 써서
      * 시작 뒤에 나간 "곧 시작" 이 "시작" 을 덮으므로 SOON 을 멈춘다. 이미 끝났으면 그대로 둔다. 알림함의 "곧 시작" 은
      * 지나간 기록이라 무효로 두지 않는다.
+     *
+     * <p>CANCELLED 계획은 DONE 판정(ⓑ 마감)을 거치지 않아, 미발송 묶음이 만료 폐기 수에 더해지지 않는다. 일찍
+     * 시작한 경우는 그게 맞다(과부하가 아니라 시작이 당겨져 안 나간 것이다). 정시 시작에서는 SOON 마감 뒤 ⓑ 가 닫기
+     * 전의 한 회차 창에 시작이 들어오면, 10분 창 안에 못 보낸 꼬리가 만료 폐기 수에서 빠진다.
      */
     @Override
     @Transactional
