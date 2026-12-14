@@ -83,7 +83,7 @@ public class LivePlanService implements LivePlanUseCase {
     }
 
     /**
-     * 문장은 많아야 넷(UPDATE · 계획 INSERT · UPDATE · 브로드캐스트)이다.
+     * 문장은 많아야 다섯(UPDATE · 계획 INSERT · UPDATE · SOON 취소 · 브로드캐스트)이다.
      *
      * <p>PREPARED 를 찾는 UPDATE 는 아직 커밋 안 된 준비(트랜잭션 B)를 보지 못하고 기다리지도 않아 0행이다. 그래서
      * 0행을 "계획 없음" 으로 단정하지 않고 계획 행 INSERT(ON CONFLICT DO NOTHING)로 가른다. 그 INSERT 는 진행 중인
@@ -93,6 +93,10 @@ public class LivePlanService implements LivePlanUseCase {
      *
      * <p>평범한 INSERT 로 PK 위반(23505)을 받아 재배달로 다시 하는 방법은 쓰지 않는다. 처리를 마친 뒤의 재배달이
      * 매번 같은 위반으로 실패해 그 메시지가 끝나지 않는다.
+     *
+     * <p>곧 시작 창 안에서 일찍 시작하면 SOON 계획이 아직 진행 중이다. 라이브 알림은 기기 교체 식별자를 같이 써서
+     * 시작 뒤에 나간 "곧 시작" 이 "시작" 을 덮으므로 SOON 을 멈춘다. 이미 끝났으면 그대로 둔다. 알림함의 "곧 시작" 은
+     * 지나간 기록이라 무효로 두지 않는다.
      */
     @Override
     @Transactional
@@ -106,6 +110,7 @@ public class LivePlanService implements LivePlanUseCase {
                 planRepository.activatePrepared(planId, deadline);
             }
         }
+        planRepository.cancelUnfinished(LivePlanIds.soon(command.roomId(), command.scheduledAt()));
         planRepository.insertLiveBroadcastIfAbsent(command.eventId(), "LIVE_STARTING", command.roomId(),
                 command.title(), command.message(), command.startedAt(), deadline);
     }

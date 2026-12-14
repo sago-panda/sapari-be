@@ -252,6 +252,36 @@ class LivePlanServiceTest extends AbstractNotificationPersistenceTest {
         });
     }
 
+    /**
+     * 곧 시작 창(T-10 ~ T) 안에서 일찍 시작하면 SOON 계획이 아직 진행 중이다. 라이브 알림은 기기 교체 식별자
+     * (live:{roomId})를 같이 써서, 시작 뒤에 나간 "곧 시작" 이 기기에서 "시작" 을 덮는다 — 시작하면 SOON 을 멈춘다.
+     * 알림함의 "곧 시작" 은 지나간 기록이라 무효로 두지 않는다.
+     */
+    @Test
+    void 일찍_시작하면_진행_중인_곧_시작_계획을_멈춘다() {
+        plans.createSoon(soon());
+        plans.prepareStart(new PrepareLiveStartCommand(room, scheduledAt, PAYLOAD));
+
+        plans.start(start(scheduledAt.minus(5, ChronoUnit.MINUTES)));
+
+        assertThat(fixtures.plan(LivePlanIds.soon(room, scheduledAt)).status()).isEqualTo("CANCELLED");
+        assertThat(fixtures.plan(LivePlanIds.start(room, scheduledAt)).status()).isEqualTo("ACTIVE");
+        assertThat(fixtures.broadcasts(LivePlanIds.soon(room, scheduledAt)))
+                .singleElement().extracting(FanoutFixtures.Broadcast::revokedAt).isNull();
+    }
+
+    /** 곧 시작을 다 보낸 뒤의 시작은 그 계획을 건드리지 않는다(DONE 그대로). */
+    @Test
+    void 곧_시작을_다_보낸_뒤의_시작은_그_계획을_두고_간다() {
+        plans.createSoon(soon());
+        jdbc.update("UPDATE notification_schema.fanout_plans SET status = 'DONE' WHERE plan_id = ?",
+                LivePlanIds.soon(room, scheduledAt));
+
+        plans.start(start(scheduledAt));
+
+        assertThat(fixtures.plan(LivePlanIds.soon(room, scheduledAt)).status()).isEqualTo("DONE");
+    }
+
     /** T-10 전에 시작하면 준비한 계획이 없다 — 진행할 계획을 바로 만들고 묶음은 진행기가 만든다. */
     @Test
     void 준비_없이_시작하면_진행할_계획을_만든다() {
