@@ -4,7 +4,9 @@ dependencies {
     implementation(project(':modules:customer:customer-api'))
     implementation(project(':modules:user:user-api'))
     implementation(project(':storage:redis-core'))
+    implementation(project(':storage:db-core'))
 
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
     implementation 'org.springframework.boot:spring-boot-starter-oauth2-client'
     implementation 'org.springframework.boot:spring-boot-starter-validation'
     implementation 'org.springframework.security:spring-security-core'
@@ -17,9 +19,22 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-starter-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.testcontainers:testcontainers'
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    // 배송지 통합 테스트 스키마는 실제 Flyway 마이그레이션(db/migration/customer)으로 구성한다.
+    testImplementation 'org.springframework.boot:spring-boot-flyway'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
+    testRuntimeOnly 'org.postgresql:postgresql'
     testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
 
     testImplementation(testFixtures(project(':common:security-jwt')))
 }
 
 tasks.register("prepareKotlinBuildScriptModel"){}
+
+// 테스트가 db/migration/customer 의 SQL 을 런타임에 읽는다 — 마이그레이션만 바꾼 변경에서도 test 가 다시 돈다.
+tasks.named('test') {
+    inputs.dir(rootProject.file('db/migration/customer'))
+            .withPropertyName('customerMigrations')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}

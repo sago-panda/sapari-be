@@ -39,7 +39,10 @@ public enum CustomerErrorCode implements ErrorCode {
     SOCIAL_PROFILE_IMAGE_IMPORT_FAILED(502, "CUSTOMER-028", "소셜 프로필 이미지를 가져올 수 없습니다. 잠시 후 다시 시도해 주세요."),
     SOCIAL_SIGNUP_ALREADY_PROCESSING(409, "CUSTOMER-029", "동일한 소셜 회원가입 요청을 처리하고 있습니다."),
     SOCIAL_SIGNUP_RATE_LIMIT_EXCEEDED(429, "CUSTOMER-030", "소셜 회원가입 시도 횟수를 초과했습니다. 잠시 후 다시 시도해 주세요."),
-    SOCIAL_SIGNUP_ATTEMPT_CONTROL_UNAVAILABLE(503, "CUSTOMER-031", "소셜 회원가입 처리가 지연되고 있습니다. 잠시 후 다시 시도해 주세요.");
+    SOCIAL_SIGNUP_ATTEMPT_CONTROL_UNAVAILABLE(503, "CUSTOMER-031", "소셜 회원가입 처리가 지연되고 있습니다. 잠시 후 다시 시도해 주세요."),
+    ADDRESS_NOT_FOUND(404, "CUSTOMER-032", "배송지를 찾을 수 없습니다."),
+    ADDRESS_LIMIT_EXCEEDED(409, "CUSTOMER-033", "배송지는 최대 10개까지 등록할 수 있습니다."),
+    INVALID_ADDRESS(400, "CUSTOMER-034", "배송지 입력값이 올바르지 않습니다.");
 
     private final int status;
     private final String code;
