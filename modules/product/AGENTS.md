@@ -9,7 +9,8 @@ ranking/search-log, outbox. Internal layout + dependency rules: `modules/AGENTS.
   replace (+ surcharge·exclusion rules, per-combination overrides, SPR-108) / combination price·stock /
   sale status / soft delete, bulk create from xlsx (SPR-150, parsing lives in `apps/product-app/bulk`).
   Public reads: product detail, active category tree (SPR-237, `GetCategoryTreeService`), on-sale product list with subcategories and sold-out last on price sorts (SPR-238, `GetOnSaleProductsService`).
-  Not yet: images (SPR-107), admin review, search indexing. Wired by `apps/product-app`.
+  Purchase lookup by combination ids for cart/order (SPR-241, `LookupPurchaseItemsService`).
+  Not yet: images (SPR-107), admin review, search indexing. Wired by `apps/product-app`, and by `apps/api-app` for the cart.
 
 ## Schema is the real asset
 

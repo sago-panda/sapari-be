@@ -1,7 +1,45 @@
+plugins {
+    id 'java-library'
+}
+
 dependencies {
-    implementation 'org.springframework.boot:spring-boot-starter'
-    testImplementation 'org.springframework.boot:spring-boot-starter-test'
-    testRuntimeOnly 'org.junit.platform:junit-platform-launcher'
+    api(project(':storage:db-core'))
+    implementation(project(':common:core'))
+    implementation(project(':common:global'))
+    implementation(project(':modules:order:order-api'))
+    implementation(project(':modules:product:product-api'))   // 장바구니 담기·조회 시 현재 가격·재고·판매 여부
+
+    implementation 'org.springframework.boot:spring-boot-starter-data-jpa'
+
+    // MapStruct
+    implementation 'org.mapstruct:mapstruct:1.5.5.Final'
+    annotationProcessor 'org.mapstruct:mapstruct-processor:1.5.5.Final'
+    annotationProcessor 'org.projectlombok:lombok-mapstruct-binding:0.2.0'
+    annotationProcessor 'jakarta.annotation:jakarta.annotation-api'
+    annotationProcessor 'jakarta.persistence:jakarta.persistence-api'
+
+    // 저장소 어댑터는 실제 Postgres + 운영 마이그레이션(db/migration/order)으로 검증 — product-core 선례
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-junit-jupiter'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.springframework.boot:spring-boot-flyway'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
+    testRuntimeOnly 'org.postgresql:postgresql'
 }
 
 tasks.register("prepareKotlinBuildScriptModel"){}
+
+// 테스트가 db/migration/order 의 SQL 을 런타임에 읽는다 — Gradle 입력으로 알려 마이그레이션만 바뀐 변경도 다시 돌린다.
+tasks.named('test') {
+    inputs.dir(rootProject.file('db/migration/order'))
+            .withPropertyName('orderMigrations')
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+}
+
+bootJar {
+    enabled = false
+}
+
+jar {
+    enabled = true
+}

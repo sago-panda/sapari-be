@@ -23,8 +23,9 @@ spring:
 
   jpa:
     hibernate:
-      # 스키마는 마이그레이션 Job(infra/migration)이 만든다. 앱은 검증만 한다.
-      ddl-auto: validate
+      # 스키마는 마이그레이션 Job(infra/migration)이 만든다. 앱은 만들지도 검증하지도 않는다.
+      # validate 금지 — 장바구니가 쓰는 product-core 엔티티가 실제 스키마(ltree 등)와 검증 단계에서 어긋나 기동이 실패한다(product-app 도 none).
+      ddl-auto: none
     properties:
       hibernate:
         dialect: org.hibernate.dialect.PostgreSQLDialect

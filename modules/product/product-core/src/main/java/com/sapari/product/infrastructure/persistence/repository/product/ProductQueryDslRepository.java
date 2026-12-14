@@ -5,16 +5,21 @@ import com.querydsl.core.types.OrderSpecifier;
 import com.querydsl.core.types.dsl.BooleanExpression;
 import com.querydsl.jpa.impl.JPAQueryFactory;
 import com.sapari.product.domain.model.product.ImageRole;
+import com.sapari.product.domain.model.product.OptionValueLabel;
 import com.sapari.product.domain.model.product.ProductCard;
 import com.sapari.product.domain.model.product.ProductListOrder;
 import com.sapari.product.domain.model.product.ProductListPosition;
 import com.sapari.product.domain.model.product.ProductListQuery;
+import com.sapari.product.domain.model.product.ProductPurchaseInfo;
 import com.sapari.product.domain.model.product.ProductStatus;
 import com.sapari.product.domain.model.product.ProductSummary;
 import com.sapari.product.infrastructure.persistence.entity.product.QProductEntity;
 import com.sapari.product.infrastructure.persistence.entity.product.QProductImageEntity;
+import com.sapari.product.infrastructure.persistence.entity.product.option.QProductOptionTypeEntity;
+import com.sapari.product.infrastructure.persistence.entity.product.option.QProductOptionValueEntity;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -195,6 +200,56 @@ public class ProductQueryDslRepository {
         }
         return product.createdAt.loe(latest.createdAt())
                 .and(product.createdAt.lt(latest.createdAt()).or(product.id.lt(latest.id())));
+    }
+
+    /**
+     * 구매 대상 조회용 상품 요약. 삭제·비공개 상품도 포함하고, 대표 이미지는 배치 1쿼리로 붙인다.
+     */
+    public List<ProductPurchaseInfo> findPurchaseInfos(Collection<UUID> productIds) {
+        if (productIds.isEmpty()) {
+            return List.of();
+        }
+        QProductEntity product = QProductEntity.productEntity;
+        List<Tuple> rows = queryFactory
+                .select(product.id, product.sellerId, product.name, product.status, product.deletedAt)
+                .from(product)
+                .where(product.id.in(productIds))
+                .fetch();
+        Map<UUID, String> thumbnailByProduct = thumbnailKeysByProduct(
+                rows.stream().map(row -> row.get(product.id)).toList());
+        return rows.stream()
+                .map(row -> new ProductPurchaseInfo(
+                        row.get(product.id),
+                        row.get(product.sellerId),
+                        row.get(product.name),
+                        row.get(product.status),
+                        row.get(product.deletedAt) != null,
+                        thumbnailByProduct.get(row.get(product.id))))
+                .toList();
+    }
+
+    /**
+     * 옵션값 id들의 옵션 타입 이름·정렬 순서와 값을 타입 조인 1쿼리로 모은다.
+     */
+    public List<OptionValueLabel> findOptionValueLabels(Collection<UUID> optionValueIds) {
+        if (optionValueIds.isEmpty()) {
+            return List.of();
+        }
+        QProductOptionValueEntity value = QProductOptionValueEntity.productOptionValueEntity;
+        QProductOptionTypeEntity type = QProductOptionTypeEntity.productOptionTypeEntity;
+        return queryFactory
+                .select(value.id, type.name, type.sortOrder, value.value)
+                .from(value)
+                .join(type).on(type.id.eq(value.optionTypeId))
+                .where(value.id.in(optionValueIds))
+                .fetch()
+                .stream()
+                .map(row -> new OptionValueLabel(
+                        row.get(value.id),
+                        row.get(type.name),
+                        row.get(type.sortOrder),
+                        row.get(value.value)))
+                .toList();
     }
 
     /**
