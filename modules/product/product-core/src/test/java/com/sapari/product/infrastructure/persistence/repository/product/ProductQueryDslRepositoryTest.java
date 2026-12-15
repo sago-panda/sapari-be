@@ -5,10 +5,15 @@ import static com.sapari.product.support.ProductFixtures.CATEGORY_2;
 import static com.sapari.product.support.ProductFixtures.SELLER_A;
 import static com.sapari.product.support.ProductFixtures.SELLER_B;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import com.sapari.product.domain.model.product.ImageRole;
+import com.sapari.product.domain.model.product.OptionValueLabel;
 import com.sapari.product.domain.model.product.Product;
 import com.sapari.product.domain.model.product.ProductImageRef;
+import com.sapari.product.domain.model.product.ProductOptionTypeModel;
+import com.sapari.product.domain.model.product.ProductOptionValueModel;
+import com.sapari.product.domain.model.product.ProductPurchaseInfo;
 import com.sapari.product.domain.model.product.ProductSummary;
 import com.sapari.product.domain.repository.product.ProductRepository;
 import com.sapari.product.support.AbstractRepositoryIntegrationTest;
@@ -222,5 +227,56 @@ class ProductQueryDslRepositoryTest extends AbstractRepositoryIntegrationTest {
     @DisplayName("판매자 상품이 없으면 빈 목록을 반환한다")
     void emptyWhenNone() {
         assertThat(firstPage(UUID.randomUUID())).isEmpty();
+    }
+
+    @Test
+    @DisplayName("구매 대상 요약은 삭제·비공개 상품도 포함하고, 대표 이미지는 GALLERY 중 정렬 순서가 가장 앞인 것이다")
+    void findPurchaseInfos_includesDeletedAndPicksThumbnail() {
+        Product live = saveMinimal(SELLER_A, CATEGORY_1);
+        attachImages(live, List.of(
+                gallery(live.id(), "second.jpg", (short) 1),
+                gallery(live.id(), "first.jpg", (short) 0)));
+        Product deleted = saveMinimal(SELLER_B, CATEGORY_1);
+        productRepository.save(deleted.softDelete(Instant.parse("2026-12-14T00:00:00Z")));
+        em.flush();
+        em.clear();
+
+        List<ProductPurchaseInfo> infos = productRepository.findPurchaseInfos(List.of(live.id(), deleted.id()));
+
+        assertThat(infos).extracting(ProductPurchaseInfo::productId, ProductPurchaseInfo::sellerId,
+                        ProductPurchaseInfo::status, ProductPurchaseInfo::deleted, ProductPurchaseInfo::thumbnailKey)
+                .containsExactlyInAnyOrder(
+                        tuple(live.id(), SELLER_A, live.status(), false, "first.jpg"),
+                        tuple(deleted.id(), SELLER_B, deleted.status(), true, null));
+    }
+
+    @Test
+    @DisplayName("옵션값 라벨은 옵션 타입 이름·정렬 순서와 값을 함께 돌려준다")
+    void findOptionValueLabels_joinsType() {
+        Product saved = productRepository.save(ProductFixtures.minimal(SELLER_A, CATEGORY_1).toBuilder()
+                .optionTypes(List.of(
+                        new ProductOptionTypeModel(null, null, "색상", (short) 0, List.of(
+                                new ProductOptionValueModel(null, null, "빨강", null, 0, (short) 0))),
+                        new ProductOptionTypeModel(null, null, "사이즈", (short) 1, List.of(
+                                new ProductOptionValueModel(null, null, "M", null, 0, (short) 0)))))
+                .build());
+        em.flush();
+        em.clear();
+        UUID red = valueId(saved, "빨강");
+        UUID medium = valueId(saved, "M");
+
+        assertThat(productRepository.findOptionValueLabels(List.of(red, medium, UUID.randomUUID())))
+                .containsExactlyInAnyOrder(
+                        new OptionValueLabel(red, "색상", 0, "빨강"),
+                        new OptionValueLabel(medium, "사이즈", 1, "M"));
+    }
+
+    private static UUID valueId(Product product, String value) {
+        return product.optionTypes().stream()
+                .flatMap(type -> type.values().stream())
+                .filter(v -> v.value().equals(value))
+                .findFirst()
+                .orElseThrow()
+                .id();
     }
 }

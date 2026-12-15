@@ -175,6 +175,7 @@ public class ApiSecurityConfig {
                 .authorizeHttpRequests(authorize -> authorize
                         .dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
                         .requestMatchers(CUSTOMER_PROTECTED_MATCHERS).authenticated()
+                        .requestMatchers("/api/v1/customers/me/cart/**", "/api/v1/customers/me/cart").hasRole("USER")
                         .anyRequest().permitAll()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class)

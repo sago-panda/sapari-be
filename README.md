@@ -91,7 +91,8 @@ modules/X/X-api  → (내부 모듈 의존 없음 — DTO/인터페이스만. �
 ## DB 스키마 관리 (Flyway)
 
 스키마는 더 이상 `ddl-auto: update`가 만들지 않습니다. **Flyway 마이그레이션 SQL이 스키마의
-source of truth**이고, 앱은 `ddl-auto: validate`로 엔티티 ↔ DB 일치 **검증만** 합니다.
+source of truth**이고, 앱은 스키마를 만들지 않습니다. 기동 시 검증(`ddl-auto: validate`)은 앱마다 다릅니다 —
+api-app·product-app 은 `none`, live-app 은 `validate`(각 앱의 `application*.example`).
 
 ```
 db/migration/<도메인>/V*.sql     ← 스키마 정의 (도메인 = PostgreSQL 스키마, 모듈과 1:1)

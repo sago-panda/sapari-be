@@ -8,6 +8,10 @@ dependencies {
     implementation(project(":modules:seller:seller-api"))
     implementation(project(":modules:seller:seller-core"))
     implementation(project(":modules:notification:notification-core"))
+    implementation(project(":modules:order:order-api"))
+    implementation(project(":modules:order:order-core"))
+    implementation(project(":modules:product:product-api"))
+    implementation(project(":modules:product:product-core"))   // 장바구니가 product-api 포트로 상품을 확인한다 — 구현을 같은 앱에 둔다
     implementation(project(":modules:user:user-core"))
     implementation(project(":storage:redis-core"))
     implementation(project(":storage:object-storage"))
@@ -26,6 +30,11 @@ dependencies {
     testImplementation 'org.springframework.boot:spring-boot-webmvc-test'
     testImplementation 'org.springframework.security:spring-security-test'
     testImplementation 'org.testcontainers:testcontainers'                  // 세션 폐기 알림 큐(Redis)
+    // 장바구니 통합 시나리오(CartFlowIntegrationTest): 전체 컨텍스트 + 실제 Postgres, 스키마는 운영 마이그레이션을 스키마별로 적용
+    testImplementation 'org.springframework.boot:spring-boot-testcontainers'
+    testImplementation 'org.testcontainers:testcontainers-postgresql'
+    testImplementation 'org.flywaydb:flyway-core'
+    testImplementation 'org.flywaydb:flyway-database-postgresql'
     testImplementation(testFixtures(project(':common:security-jwt')))      // JwtTestKeys
 }
 

@@ -3,10 +3,13 @@ package com.sapari.product.domain.repository.product;
 import com.sapari.product.domain.model.product.Product;
 import com.sapari.product.domain.model.product.ProductOptionConfigModel;
 import com.sapari.product.domain.model.product.ProductOptionTypeModel;
+import com.sapari.product.domain.model.product.OptionValueLabel;
 import com.sapari.product.domain.model.product.ProductCard;
+import com.sapari.product.domain.model.product.ProductPurchaseInfo;
 import com.sapari.product.domain.model.product.ProductListQuery;
 import com.sapari.product.domain.model.product.ProductSummary;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -94,4 +97,15 @@ public interface ProductRepository {
      * 가격순 키 {@code min_price}는 다른 트랜잭션이 갱신하는 캐시라, 그 사이 가격이 바뀐 상품은 한 번 더 나오거나 빠질 수 있다(받아들인 위험).
      */
     List<ProductCard> findOnSaleCards(ProductListQuery query);
+
+    /**
+     * 구매 대상 조회용 상품 요약을 한 쿼리로 모은다. <b>삭제·비공개 상품도 포함</b>한다 — 장바구니가 판매 불가 라인으로 보여 줘야 한다.
+     * 없는 id는 빠진다.
+     */
+    List<ProductPurchaseInfo> findPurchaseInfos(Collection<UUID> productIds);
+
+    /**
+     * 옵션값 id들의 옵션 타입 이름·값을 한 쿼리로 모은다. 옵션 교체로 지워진 옵션값은 빠진다.
+     */
+    List<OptionValueLabel> findOptionValueLabels(Collection<UUID> optionValueIds);
 }

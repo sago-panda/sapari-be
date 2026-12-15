@@ -21,7 +21,7 @@ apps/      separate Spring Boot apps / Pods: api-app (REST) · admin-app · stre
 common/    domain-agnostic shared code (core / web / global)
 storage/   persistence adapters (db-core / redis-core / search-core / object-storage)
 modules/   domain modules — each an -api / -core pair (internal layout: modules/AGENTS.md)
-           live ✅ broadcast (chat WIP) · customer, seller, product, order, promotion, notification ⚠️ skeleton only — follow live
+           live ✅ broadcast (chat WIP) · order 🚧 cart · customer, seller, product, promotion, notification ⚠️ skeleton only — follow live
 db/        Flyway DDL — schema = domain, db/migration/<domain>/V*.sql (runner: infra/migration; see infra/AGENTS.md)
 ```
 

@@ -9,13 +9,16 @@ import com.sapari.product.domain.exception.ProductConcurrentModificationExceptio
 import com.sapari.product.domain.model.product.Product;
 import com.sapari.product.domain.model.product.ProductOptionConfigModel;
 import com.sapari.product.domain.model.product.ProductOptionTypeModel;
+import com.sapari.product.domain.model.product.OptionValueLabel;
 import com.sapari.product.domain.model.product.ProductCard;
+import com.sapari.product.domain.model.product.ProductPurchaseInfo;
 import com.sapari.product.domain.model.product.ProductListQuery;
 import com.sapari.product.domain.model.product.ProductSummary;
 import com.sapari.product.domain.repository.product.ProductRepository;
 import com.sapari.product.infrastructure.persistence.mapper.product.ProductMapper;
 import jakarta.persistence.EntityNotFoundException;
 import java.time.Instant;
+import java.util.Collection;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -132,6 +135,16 @@ public class ProductRepositoryImpl implements ProductRepository {
     @Override
     public List<ProductCard> findOnSaleCards(ProductListQuery query) {
         return queryDslRepository.findOnSaleCards(query);
+    }
+
+    @Override
+    public List<ProductPurchaseInfo> findPurchaseInfos(Collection<UUID> productIds) {
+        return queryDslRepository.findPurchaseInfos(productIds);
+    }
+
+    @Override
+    public List<OptionValueLabel> findOptionValueLabels(Collection<UUID> optionValueIds) {
+        return queryDslRepository.findOptionValueLabels(optionValueIds);
     }
 
     /**
