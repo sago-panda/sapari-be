@@ -78,11 +78,6 @@ Do not "fix" this by enabling branch-push pipelines. There are no minutes, and `
 three things that must land first if a local runner is attached again (dependency verification,
 Testcontainers image digests, keeping that host away from token-bearing jobs).
 
-Related, and **not** a defect: `.pr_agent.toml` sets `ignore_pr_labels = ["skip-review"]`, so an author
-can exempt their own MR from the remaining bot review with a label. That is what the label is for; it is
-a team process question, not a code finding. Note it if you see the label on an MR you are reviewing —
-it means you are the only review that ran.
-
 1. domain exception not extending `BusinessException` — `domain_exceptions_extend_BusinessException`
 2. domain → application/infrastructure — `domain_must_not_depend_on_application_or_infrastructure`
 3. `@Entity` outside `infrastructure.persistence.entity` — `jpa_entities_reside_in_persistence_entity_package`
